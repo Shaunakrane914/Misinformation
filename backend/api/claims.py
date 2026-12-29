@@ -28,7 +28,6 @@ Design Decisions
 import time
 import math
 import re
-import json
 import hashlib
 import logging
 import urllib.parse
@@ -77,7 +76,8 @@ def get_research_agent():
         return _research_agent
     from backend.agents.research_agent import ResearchAgent
     agent = ResearchAgent()
-    agent.request_timeout = 36.0
+    from backend.services.research.research_budget import default_budget
+    agent.request_timeout = min(36.0, default_budget.timeout_seconds)
     return agent
 
 
@@ -186,6 +186,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
 
         # 2. Gather Evidence via ResearchAgent using shared ResearchEngine
         research_agent = get_research_agent()
+        investigator_agent = None
         attribution = check_description(research_text, source_url)
         if attribution:
             evidence_json = {"supporting_evidence": [attribution], "refuting_evidence": [],
@@ -344,6 +345,10 @@ def verify_claim_sync(request: ClaimVerifyRequest):
 
         evidence_backed = any(inspectable(item) for item in supporting_list + refuting_list)
         verification_status = evidence_json.get("status")
+        if ((clean_verdict == "TRUE" and not supporting_list) or
+                (clean_verdict == "FALSE" and not refuting_list)):
+            clean_verdict, conf_int = "UNVERIFIED", None
+            investigation_res["reasoning"] = "No accepted passage supports the proposed verdict."
         if not evidence_backed or verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE"}:
             clean_verdict = "INSUFFICIENT_EVIDENCE"
             conf_int = None
@@ -522,7 +527,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             "execution_time_seconds": duration,
             "agents_executed": (["ClaimIngestionAgent", "SourceReader"] if attribution else
                                 ["ClaimIngestionAgent", "ResearchAgent"] +
-                                (["InvestigatorAgent"] if "investigator_agent" in locals() else [])),
+                                (["InvestigatorAgent"] if investigator_agent is not None else [])),
             "claim_id": canonical_claim_id,
             "funnel": rc_dict.get("funnel") or {
                 "queries_planned": 0,
@@ -561,7 +566,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
         try:
             active_res = getattr(research_agent, "last_research_result", None)
             actual_corpus = getattr(active_res, "research_corpus", None) if active_res else None
-            if attribution and evidence_backed:
+            if evidence_backed and not (actual_corpus or rc_dict):
                 actual_corpus = {"evidence_items": lineage_candidates}
             _unified = ReportBuilder.from_claim_result(
                 claim_text=norm_text,
@@ -574,7 +579,8 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             _ur_dict = _unified.to_dict()
             _ur_dict["verification_status"] = verification_status
             if verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE", "RETRIEVAL_FAILED", "UNRESOLVED", "SOURCE_ATTRIBUTION"}:
-                _ur_dict["summary"] = explanation
+                _ur_dict["summary"] = (explanation if verification_status == "SOURCE_ATTRIBUTION" else
+                                       f"Claim is **{clean_verdict}**. {explanation}")
             if evidence_json.get("social_signals"):
                 resp_payload["social_signals"] = evidence_json["social_signals"]
                 _ur_dict["social_signals"] = evidence_json["social_signals"]

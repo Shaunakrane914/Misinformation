@@ -51,8 +51,8 @@ def check_description(text, url):
     if result.get("status") != "success" or result.get("url") != url:
         return None
     transport = result.get("transport") or {}
-    final = transport.get("final_url") or transport.get("final_endpoint") or url
-    if final != url or transport.get("redirect_chain") or result.get("fallback_used"):
+    final = transport.get("endpoint") or transport.get("final_url") or transport.get("final_endpoint") or url
+    if final != url or any(hop != url for hop in transport.get("redirect_chain") or []) or result.get("fallback_used"):
         return None
     expected = (match["name"] + " is " + match["description"]).casefold()
     body = result.get("content") or result.get("markdown") or ""

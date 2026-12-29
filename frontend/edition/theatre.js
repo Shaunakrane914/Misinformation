@@ -20,7 +20,7 @@ export function theatre(cover, data, read) {
   const scenes = [
     {
       label: 'The claim',
-      title: ['Signal', 'or noise?'],
+      title: ['Check claims.', 'See sources.'],
       source: 4,
       text: 'A ₹4,800 crore deal went from “signed” to “completed” in four and a half hours. Who changed the story?',
       action: 'Trace the claim',

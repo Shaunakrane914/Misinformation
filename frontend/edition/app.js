@@ -349,7 +349,7 @@ $('search').onsubmit = (e) => {
 };
 
 function readTimeout(kind) {
-  return kind === 'link' ? 30000 : 75000;
+  return kind === 'link' ? 60000 : 95000;
 }
 async function direct(kind, q, signal, sourceUrl) {
   const read = kind === 'link',

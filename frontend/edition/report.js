@@ -177,6 +177,7 @@ export function project(data, mode, query) {
   const inspectable = usable.some((x) => x.url && (x.text || x.passages.some((p) => linked(p) && p.text)));
   const saved = r._meta?.history_status === 'SAVED' && /^[\da-f-]{36}$/i.test(r._meta.investigation_id || '');
   const acquisition = r.processing_notes?.acquisition;
+  const verification = data.verification_status || r.verification_status;
   const failed = (r.investigation_status || acquisition?.status) === 'ACQUISITION_FAILED';
   const verdict = plain(data.verdict || data.claim?.verdict).toUpperCase();
   const label = verdicts.get(verdict);
@@ -188,13 +189,13 @@ export function project(data, mode, query) {
   if (mode === 'demo') {
     headline = r.summary;
     detail = gaps[0];
-  } else if (data.verification_status === 'SYNTHESIS_UNAVAILABLE' || data.verification_status === 'SERVICE_ERROR') {
-    headline = data.verification_status === 'SERVICE_ERROR' ? 'The research service was unavailable.' : 'The verifier could not assess the retrieved text.';
-    detail = plain(data.explanation) || 'No verdict was reached. Try again later.';
-  } else if (data.verification_status === 'SOURCE_ATTRIBUTION' && inspectable) {
+  } else if (verification === 'SYNTHESIS_UNAVAILABLE' || verification === 'SERVICE_ERROR') {
+    headline = verification === 'SERVICE_ERROR' ? 'The research service was unavailable.' : 'The verifier could not assess the retrieved text.';
+    detail = plain(data.explanation) || plain(r.summary) || 'No verdict was reached. Try again later.';
+  } else if (verification === 'SOURCE_ATTRIBUTION' && inspectable) {
     headline = 'The supplied page contains this statement.';
-    detail = plain(data.explanation);
-  } else if (failed || data.verification_status === 'RETRIEVAL_FAILED') {
+    detail = plain(data.explanation) || plain(r.summary);
+  } else if (failed || verification === 'RETRIEVAL_FAILED') {
     headline = 'Aegis couldn’t retrieve evidence.';
     detail = plain(acquisition?.message) || plain(data.explanation) || plain(r.summary) || 'The search could not establish an answer.';
   } else if (topic && !reported.some(row => time(row.date) && linked(row))) {

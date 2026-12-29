@@ -21,7 +21,8 @@ def test_case_sensitive_source():
 
 
 def test_exact_attribution(monkeypatch):
-    read = Mock(return_value={"status": "success", "url": URL, "content": "About us\n" + QUOTE})
+    read = Mock(return_value={"status": "success", "url": URL, "content": "About us\n" + QUOTE,
+                              "transport": {"endpoint": URL, "redirect_chain": [URL]}})
     monkeypatch.setattr(agent_reach_service, "read", read)
     text, link = split_source(CLAIM + " at " + URL + ".")
     assert check_description(text, link)["text"] == QUOTE
@@ -29,6 +30,9 @@ def test_exact_attribution(monkeypatch):
     assert check_description(QUOTE, URL) is None
     assert check_description(text, "https://openai.com.example.org/about/") is None
     assert check_description(text, URL + "?q=mirror") is None
+    read.return_value["transport"]["redirect_chain"].append("https://other.example/")
+    assert check_description(text, link) is None
+    read.return_value["transport"]["redirect_chain"].pop()
     read.return_value["content"] = "It is false that " + QUOTE
     assert check_description(text, link) is None
     read.return_value.update(content=QUOTE, status="failed")
@@ -42,6 +46,9 @@ def test_no_invented_source_or_offset():
     assert not ground([{"url": "https://elsewhere.org", "text": QUOTE}], [doc])
     assert not ground(["OpenAI is a retail company."], [doc])
     assert ground([QUOTE], [doc])[0]["passage_id"] is None
+    doc.content_depth = "SNIPPET"
+    assert not ground([QUOTE], [doc])
+    doc.content_depth = "FULL_ARTICLE"
     doc.metadata["evidentiary_use"] = "DISCOVERY_ONLY"
     assert not ground([QUOTE], [doc])
 

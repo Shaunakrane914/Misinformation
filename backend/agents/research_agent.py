@@ -105,7 +105,9 @@ class ResearchAgent:
                 if not url.startswith(("https://", "http://")) or (data.get("url") and data["url"] != url):
                     continue
                 meta = getattr(item, "metadata", None) or {}
-                if meta.get("evidentiary_use") == "DISCOVERY_ONLY":
+                if (meta.get("evidentiary_use") == "DISCOVERY_ONLY"
+                        or getattr(item, "content_depth", "") in {"HEADLINE_ONLY", "SNIPPET", "VIDEO_METADATA"}
+                        and not meta.get("read_success")):
                     continue
                 passages = [p for p in meta.get("passages") or [] if isinstance(p, dict)]
                 passages.append({"text": getattr(item, "content", "")})
@@ -170,9 +172,9 @@ class ResearchAgent:
                 payload = escape(json.dumps(citation, ensure_ascii=False), quote=False)
                 context_snippets.append(f"<evidence_untrusted>\n{payload}\n</evidence_untrusted>")
         elif res:
-            for item in res.investigated_sources or res.evidence[:10]:
+            for item in (res.investigated_sources or res.evidence)[:10]:
                 title = escape(str(item.title))
-                excerpt = escape(str(item.relevant_excerpt or item.snippet or item.content)[:500])
+                excerpt = escape(str(item.relevant_excerpt or item.content or item.snippet)[:1200])
                 context_snippets.append(
                     f'<evidence_untrusted platform="{item.channel}" role="{item.source_role}" '
                     f'tier="{item.source_tier}" group="{item.independence_group}" '
@@ -273,7 +275,7 @@ Where overall_evidence_confidence represents:
                 synthesis_unavailable = True
                 logger.info(f"[ResearchAgent] Advisory reasoning unavailable; failing closed: {e_llm}")
 
-        inv_items = (res.investigated_sources if res else []) or (res.evidence if res else [])
+        inv_items = (res.investigated_sources or res.evidence) if res else []
         structured_all = [
             built for built in (self._build_structured_item(it) for it in inv_items[:8])
             if built is not None
@@ -309,6 +311,9 @@ Where overall_evidence_confidence represents:
             # without ever overwriting empty supporting_evidence with debunks.
             raw_sup = parsed.get("supporting_evidence") or []
             raw_ref = parsed.get("refuting_evidence") or []
+            if (parsed.get("llm_provenance") or {}).get("synthetic"):
+                raw_sup, raw_ref = [], []
+                parsed["status"] = "SYNTHESIS_UNAVAILABLE"
             parsed["supporting_evidence"] = self._ground_stance_entries(raw_sup, inv_items)
             parsed["refuting_evidence"] = self._ground_stance_entries(raw_ref, inv_items)
             if not parsed["supporting_evidence"] and not parsed["refuting_evidence"] and structured_all:

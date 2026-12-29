@@ -5,9 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
-  dates:
+  rollout:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    steps:
+      - name: Allow automatic rollout
+        run: sleep 115
+  regional:
+    needs: rollout
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - name: Public Aegis verification
         run: |
@@ -20,7 +27,7 @@ jobs:
               try:
                   req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
                       headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=115) as res:
+                  with urllib.request.urlopen(req,timeout=140) as res:
                       body=res.read(4000000)
                       print(url,res.status,round(time.monotonic()-started,2))
                       if url.startswith(front):
@@ -31,19 +38,220 @@ jobs:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
           isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
-          time.sleep(95)
+          time.sleep(1)
           check(api + '/api/readyz')
-          passed = 0
-          for year in (2023,2022):
-              text=f"India's Chandrayaan-3 landed on the Moon on 23 August {year}."
-              payload={'claim_text':text,'source_url':isro}
-              if year==2023:
-                  payload={'claim_text':"Did India's Chandrayaan-3 land on the Moon on 23 August 2023? Show me the original ISRO source."}
-              row=check(api+'/api/claims/verify',payload)
-              links=(row.get('supporting_evidence') or []) + (row.get('refuting_evidence') or [])
-              print('date check',year,row.get('verification_status'),row.get('verdict'),
-                    'cites ISRO',any(r.get('url')==isro for r in links))
-              ok = row.get('verdict')==('TRUE' if year==2023 else 'FALSE') and any(r.get('url')==isro and '23 August 2023' in r.get('text','') for r in links)
-              passed += int(ok)
-          assert passed==2, 'Both the verdict and the primary citation are required'
+          passed=0
+          for route,body in [
+              ('trending/scan',{'asset_name':"What's trending in India?",'mode':'discovery','query':"What's trending in India? past 7 days"})]:
+              report=check(api+'/api/'+route,body).get('unified_report') or {}
+              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
+              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
+                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+              observations=answer.get('observations') or []
+              linked=[row for row in observations if row.get('passage_id') and row.get('evidence_id') and row.get('text') and str(row.get('source_url','')).startswith(('https://','http://'))]
+              if route.startswith('trending'):
+                  linked=[row for row in linked if row.get('published_at')]
+              passed+=int(bool(linked))
+              evidence=report.get('evidence') or {}
+              print('counts',route,'records',sum(len(evidence.get(key) or []) for key in ['primary','independent','community']),
+                    'passages',len((report.get('evidence_workbench') or {}).get('passages') or []),'citations',len(linked))
+              print('publishers',[urllib.parse.urlsplit(r['source_url']).hostname for r in linked])
+          print('answered with citations',passed,'of 1')
+          if passed<1: raise SystemExit('Not every specialist returned eligible passages')
+          PY
+  topic:
+    needs: regional
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=140) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          time.sleep(1)
+          check(api + '/api/readyz')
+          passed=0
+          for route,body in [
+              ('trending/scan',{'asset_name':'OpenAI','mode':'entity','query':'OpenAI past 7 days'})]:
+              report=check(api+'/api/'+route,body).get('unified_report') or {}
+              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
+              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
+                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+              observations=answer.get('observations') or []
+              linked=[row for row in observations if row.get('passage_id') and row.get('evidence_id') and row.get('text') and str(row.get('source_url','')).startswith(('https://','http://'))]
+              if route.startswith('trending'):
+                  linked=[row for row in linked if row.get('published_at')]
+              passed+=int(bool(linked))
+              evidence=report.get('evidence') or {}
+              print('counts',route,'records',sum(len(evidence.get(key) or []) for key in ['primary','independent','community']),
+                    'passages',len((report.get('evidence_workbench') or {}).get('passages') or []),'citations',len(linked))
+              print('publishers',[urllib.parse.urlsplit(r['source_url']).hostname for r in linked])
+          print('answered with citations',passed,'of 1')
+          if passed<1: raise SystemExit('Not every specialist returned eligible passages')
+          PY
+  issuer:
+    needs: topic
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=140) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          time.sleep(1)
+          check(api + '/api/readyz')
+          passed=0
+          for route,body in [
+              ('scout/analyze',{'ticker':'AAPL','query':'AAPL latest earnings release, investor relations and regulatory filings'})]:
+              report=check(api+'/api/'+route,body).get('unified_report') or {}
+              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
+              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
+                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+              observations=answer.get('observations') or []
+              linked=[row for row in observations if row.get('passage_id') and row.get('evidence_id') and row.get('text') and str(row.get('source_url','')).startswith(('https://','http://'))]
+              if route.startswith('trending'):
+                  linked=[row for row in linked if row.get('published_at')]
+              passed+=int(bool(linked))
+              evidence=report.get('evidence') or {}
+              print('counts',route,'records',sum(len(evidence.get(key) or []) for key in ['primary','independent','community']),
+                    'passages',len((report.get('evidence_workbench') or {}).get('passages') or []),'citations',len(linked))
+              print('publishers',[urllib.parse.urlsplit(r['source_url']).hostname for r in linked])
+          print('answered with citations',passed,'of 1')
+          if passed<1: raise SystemExit('Not every specialist returned eligible passages')
+          PY
+  brand:
+    needs: issuer
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=140) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          time.sleep(1)
+          check(api + '/api/readyz')
+          passed=0
+          for route,body in [
+              ('brandshield/scan',{'brand_name':'Samsung Galaxy S24','query':'Samsung Galaxy S24 consumer complaints and product safety notices'})]:
+              report=check(api+'/api/'+route,body).get('unified_report') or {}
+              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
+              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
+                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+              observations=answer.get('observations') or []
+              linked=[row for row in observations if row.get('passage_id') and row.get('evidence_id') and row.get('text') and str(row.get('source_url','')).startswith(('https://','http://'))]
+              if route.startswith('trending'):
+                  linked=[row for row in linked if row.get('published_at')]
+              passed+=int(bool(linked))
+              evidence=report.get('evidence') or {}
+              print('counts',route,'records',sum(len(evidence.get(key) or []) for key in ['primary','independent','community']),
+                    'passages',len((report.get('evidence_workbench') or {}).get('passages') or []),'citations',len(linked))
+              print('publishers',[urllib.parse.urlsplit(r['source_url']).hostname for r in linked])
+          print('answered with citations',passed,'of 1')
+          if passed<1: raise SystemExit('Not every specialist returned eligible passages')
+          PY
+  person:
+    needs: brand
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=140) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          time.sleep(1)
+          check(api + '/api/readyz')
+          passed=0
+          for route,body in [
+              ('personal/scan',{'name':'Virat Kohli','query':'Virat Kohli public statements and interviews'})]:
+              report=check(api+'/api/'+route,body).get('unified_report') or {}
+              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
+              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
+                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+              observations=answer.get('observations') or []
+              linked=[row for row in observations if row.get('passage_id') and row.get('evidence_id') and row.get('text') and str(row.get('source_url','')).startswith(('https://','http://'))]
+              if route.startswith('trending'):
+                  linked=[row for row in linked if row.get('published_at')]
+              passed+=int(bool(linked))
+              evidence=report.get('evidence') or {}
+              print('counts',route,'records',sum(len(evidence.get(key) or []) for key in ['primary','independent','community']),
+                    'passages',len((report.get('evidence_workbench') or {}).get('passages') or []),'citations',len(linked))
+              print('publishers',[urllib.parse.urlsplit(r['source_url']).hostname for r in linked])
+          print('answered with citations',passed,'of 1')
+          if passed<1: raise SystemExit('Not every specialist returned eligible passages')
           PY

@@ -6,6 +6,7 @@
 # Python virtual environments & bytecode
 venv/
 .venv/
+.venv_cuda/
 env/
 ENV/
 __pycache__/
@@ -30,6 +31,9 @@ aegis_local.db
 logs/
 research/
 artifacts/
+AEGIS_DEEP_AUDIT/
+*.safetensors
+*.bin
 docs/visual-audit/
 docs/showcase/
 brag-output/

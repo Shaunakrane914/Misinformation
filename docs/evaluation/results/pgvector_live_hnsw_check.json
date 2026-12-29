@@ -1,0 +1,72 @@
+{
+  "postgres_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "pgvector_version": "1.0.0",
+  "schema_file": "backend/setup_aegis_db.sql",
+  "index_name": "idx_passage_embeddings_hnsw",
+  "index_spec": "USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)",
+  "n_docs": 2500,
+  "embedding_dim": 384,
+  "n_queries": 30,
+  "top_k": 10,
+  "bulk_insert_plus_hnsw_sec": 11.329,
+  "production_store_roundtrip_passed": true,
+  "production_store_self_cosine": 1.0,
+  "exact_seq_scan": {
+    "mode": "exact_seq_scan",
+    "used_hnsw_index": false,
+    "plan_nodes": [
+      "Limit",
+      "Seq Scan",
+      "Sort"
+    ],
+    "recall_at_10": 1.0,
+    "mean_exec_ms": 1.401,
+    "p95_exec_ms": 1.808
+  },
+  "hnsw_sweeps": [
+    {
+      "mode": "hnsw_ef_16",
+      "used_hnsw_index": true,
+      "plan_nodes": [
+        "Index Scan",
+        "Limit"
+      ],
+      "recall_at_10": 0.4533,
+      "mean_exec_ms": 0.334,
+      "p95_exec_ms": 0.474
+    },
+    {
+      "mode": "hnsw_ef_40",
+      "used_hnsw_index": true,
+      "plan_nodes": [
+        "Index Scan",
+        "Limit"
+      ],
+      "recall_at_10": 0.6733,
+      "mean_exec_ms": 0.552,
+      "p95_exec_ms": 0.74
+    },
+    {
+      "mode": "hnsw_ef_64",
+      "used_hnsw_index": true,
+      "plan_nodes": [
+        "Index Scan",
+        "Limit"
+      ],
+      "recall_at_10": 0.8233,
+      "mean_exec_ms": 0.77,
+      "p95_exec_ms": 1.014
+    },
+    {
+      "mode": "hnsw_ef_128",
+      "used_hnsw_index": true,
+      "plan_nodes": [
+        "Index Scan",
+        "Limit"
+      ],
+      "recall_at_10": 0.9667,
+      "mean_exec_ms": 1.068,
+      "p95_exec_ms": 1.427
+    }
+  ]
+}

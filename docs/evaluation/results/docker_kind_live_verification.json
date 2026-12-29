@@ -1,0 +1,34 @@
+{
+  "verified_at_utc": "2026-12-29T04:54:00Z",
+  "docker_server_version": "29.9.2",
+  "aegis_docker_build": {
+    "image": "aegis:ci",
+    "dockerfile": "Dockerfile",
+    "saved_tar_bytes": 329412608,
+    "fix_applied": "Added .venv_cuda/, AEGIS_DEEP_AUDIT/, *.safetensors, *.bin to .dockerignore (avoided 3.27+ GB build context upload)",
+    "status": "PASSED"
+  },
+  "lithora_docker_build": {
+    "image": "lithora-studio:ci",
+    "dockerfile": "Dockerfile.studio",
+    "pip_check": "No broken requirements found.",
+    "healthcheck": "GET /health -> 200 OK {\"ready\":true} in 3s (port 8080, non-root UID 10001)",
+    "status": "PASSED"
+  },
+  "kind_kubernetes_smoke_test": {
+    "cluster": "aegis-smoke (deleted after verification)",
+    "kubernetes_version": "v1.37.0",
+    "namespace": "aegis-protocol",
+    "postgres_statefulset": "pod/aegis-postgres-0 1/1 Running (PVC 20Gi RWO Bound, pgvector/pgvector:pg16)",
+    "api_deployment": "2/2 replicas Running (0 restarts), non-root UID 1000",
+    "hpa": "aegis-api-hpa min=2 max=6 replicas=2 (CPU target 70%)",
+    "pdb": "aegis-api-pdb minAvailable=1 allowedDisruptions=1",
+    "probes": {
+      "/api/healthz": "HTTP 200 {\"status\":\"ok\",\"version\":\"4.1.0\"}",
+      "/api/readyz": "HTTP 200 {\"status\":\"ready\",\"mode\":\"READY_UNVERIFIED\"}",
+      "/metrics": "HTTP 200 OpenMetrics histograms (aegis_http_requests_total, http_request_duration_seconds_bucket, aegis_retrieval_duration_seconds_bucket)"
+    },
+    "note": "HPA cpu target displays <unknown> in bare kind because metrics-server is not installed by default in kind.",
+    "status": "PASSED"
+  }
+}

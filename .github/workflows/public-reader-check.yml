@@ -30,12 +30,22 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          for url in ['https://indianexpress.com/section/india/feed/', 'https://www.thehindu.com/news/national/feeder/default.rss',
-                      'https://openai.com/news/rss.xml','https://investor.apple.com/investor-relations/default.aspx',
-                      'https://www.apple.com/newsroom/rss-feed.rss','https://timesofindia.indiatimes.com/rssfeedstopstories.cms']:
+          for url in ['https://openai.com/news/rss.xml','https://www.apple.com/newsroom/rss-feed.rss',
+                    'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml','https://www.indiatoday.in/rss/home',
+                    'https://timesofindia.indiatimes.com/rssfeedstopstories.cms']:
               row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
-              body=row.get('content') or row.get('markdown') or ''
-              print('source',url,row.get('status'),row.get('failure_kind'),len(body),row.get('backend'),
-                    'links',body.count('https://'),'types',[f.get('failure_kind') for f in (row.get('provider_failures') or [])])
+              page=row.get("page_metadata") or {}
+              links=page.get("observed_links") or []
+              print('source',url,row.get('status'),row.get('failure_kind'),page.get('content_scope'),len(links),row.get('backend'))
+              print('dates', [link.get('published') for link in links[:3]])
+              host=urllib.parse.urlsplit(url).hostname
+              eligible=[x for x in links if urllib.parse.urlsplit(x.get("url") or '').hostname==host and x.get("published")]
+              if 'apple.com' in host:
+                  import re
+                  eligible=[x for x in eligible if re.search('quarter|reports|earning',x.get('text') or '', re.I)]
+              print('eligible',len(eligible))
+              for x in eligible[:1]:
+                  body=check(api+'/api/agent-reach/read',{'url':x['url'],'max_chars':16000})
+                  print('article',host,body.get('status'),body.get('failure_kind'),len(body.get('content') or ''),body.get('published'))
               time.sleep(1)
           PY

@@ -1,0 +1,465 @@
+{
+  "benchmark": "aegis_gpu_lora_stance_verifier",
+  "timestamp_utc": "2026-12-29T04:21:15.533707+00:00",
+  "hardware": {
+    "device_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "total_vram_mb": 6143.5,
+    "compute_capability": "8.6",
+    "torch_version": "2.6.0+cu124",
+    "cuda_version": "12.4",
+    "cudnn_version": 90100
+  },
+  "dataset": {
+    "dataset_id": "pietrolesci/nli_fever",
+    "task": "3-class Claim-Evidence Stance Classification (FEVER)",
+    "labels": [
+      "SUPPORTED",
+      "REFUTED",
+      "NEUTRAL"
+    ],
+    "split_sizes": {
+      "train": 4500,
+      "val": 900,
+      "test": 1200
+    },
+    "class_distribution": {
+      "train": {
+        "SUPPORTED": 1501,
+        "REFUTED": 1497,
+        "NEUTRAL": 1502
+      },
+      "val": {
+        "SUPPORTED": 300,
+        "REFUTED": 300,
+        "NEUTRAL": 300
+      },
+      "test": {
+        "SUPPORTED": 400,
+        "REFUTED": 400,
+        "NEUTRAL": 400
+      }
+    },
+    "pair_hash_overlap_check": {
+      "train_unique_keys": 4500,
+      "val_unique_keys": 900,
+      "test_unique_keys": 1200,
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    },
+    "claim_text_overlap_check": {
+      "train_unique_keys": 3380,
+      "val_unique_keys": 900,
+      "test_unique_keys": 1200,
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    }
+  },
+  "model_config": {
+    "model_name": "distilroberta-base",
+    "num_labels": 3,
+    "lora_r": 8,
+    "lora_alpha": 16,
+    "lora_dropout": 0.1,
+    "target_modules": [
+      "query",
+      "key",
+      "value"
+    ],
+    "max_length": 256,
+    "batch_size": 16,
+    "grad_accum_steps": 2,
+    "learning_rate": 0.0003,
+    "weight_decay": 0.01,
+    "epochs": 4,
+    "warmup_ratio": 0.1,
+    "use_amp": true,
+    "seed": 42,
+    "temperature": 1.574828
+  },
+  "parameter_efficiency": {
+    "trainable_params": 814083,
+    "total_params": 82934790,
+    "trainable_pct": 0.9816,
+    "adapter_artifact_dir": "artifacts/lora_stance_adapter",
+    "adapter_disk_size_mb": 6.51
+  },
+  "training_summary": {
+    "total_wall_seconds": 193.99,
+    "best_epoch": 3,
+    "best_val_macro_f1": 0.6556,
+    "peak_vram_allocated_mb": 1151.9,
+    "peak_vram_reserved_mb": 1210.0,
+    "epoch_history": [
+      {
+        "epoch": 1,
+        "train_loss": 1.0419,
+        "val_accuracy": 0.5078,
+        "val_macro_f1": 0.5135,
+        "val_raw_ece": 0.0589,
+        "epoch_wall_seconds": 32.32,
+        "train_throughput_samples_per_sec": 139.3,
+        "peak_vram_allocated_mb": 1151.9
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.7471,
+        "val_accuracy": 0.6356,
+        "val_macro_f1": 0.6305,
+        "val_raw_ece": 0.0875,
+        "epoch_wall_seconds": 32.23,
+        "train_throughput_samples_per_sec": 139.6,
+        "peak_vram_allocated_mb": 1151.9
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.6273,
+        "val_accuracy": 0.6556,
+        "val_macro_f1": 0.6556,
+        "val_raw_ece": 0.0851,
+        "epoch_wall_seconds": 32.29,
+        "train_throughput_samples_per_sec": 139.4,
+        "peak_vram_allocated_mb": 1151.9
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.5922,
+        "val_accuracy": 0.65,
+        "val_macro_f1": 0.6496,
+        "val_raw_ece": 0.1005,
+        "epoch_wall_seconds": 32.19,
+        "train_throughput_samples_per_sec": 139.8,
+        "peak_vram_allocated_mb": 1151.9
+      }
+    ]
+  },
+  "validation_calibration": {
+    "fitted_strictly_on_validation": true,
+    "val_n_samples": 900,
+    "scaler": {
+      "temperature": 1.574828,
+      "fitted": true,
+      "val_nll_before": 0.819864,
+      "val_nll_after": 0.773115
+    },
+    "val_metrics": {
+      "n_samples": 900,
+      "accuracy": 0.6556,
+      "macro_f1": 0.6556,
+      "per_class_f1": {
+        "SUPPORTED": 0.7255,
+        "REFUTED": 0.6749,
+        "NEUTRAL": 0.5663
+      },
+      "raw_ece": 0.0851,
+      "raw_brier": 0.4726,
+      "raw_nll": 0.8199,
+      "temperature": 1.5748,
+      "calibrated_ece": 0.0314,
+      "ece_delta": -0.0537,
+      "calibrated_brier": 0.459,
+      "calibrated_nll": 0.7731
+    }
+  },
+  "held_out_test_comparison": {
+    "cpu_heuristic_baseline": {
+      "n_samples": 1200,
+      "accuracy": 0.3333,
+      "macro_f1": 0.1667,
+      "per_class_f1": {
+        "SUPPORTED": 0.0,
+        "REFUTED": 0.0,
+        "NEUTRAL": 0.5
+      },
+      "raw_ece": 0.0119,
+      "raw_brier": 0.6702,
+      "wall_seconds": 0.468,
+      "throughput_samples_per_sec": 2564.0
+    },
+    "untuned_pretrained_head": {
+      "n_samples": 1200,
+      "accuracy": 0.3333,
+      "macro_f1": 0.1667,
+      "per_class_f1": {
+        "SUPPORTED": 0.5,
+        "REFUTED": 0.0,
+        "NEUTRAL": 0.0
+      },
+      "raw_ece": 0.0399,
+      "raw_brier": 0.6723,
+      "raw_nll": 1.1076,
+      "temperature": 10.0,
+      "calibrated_ece": 0.0041,
+      "ece_delta": -0.0358,
+      "calibrated_brier": 0.6667,
+      "calibrated_nll": 1.0987,
+      "inference_wall_seconds": 3.156,
+      "inference_throughput_samples_per_sec": 380.2
+    },
+    "lora_r8_amp_fp16": {
+      "n_samples": 1200,
+      "accuracy": 0.6683,
+      "macro_f1": 0.6666,
+      "per_class_f1": {
+        "SUPPORTED": 0.7441,
+        "REFUTED": 0.6365,
+        "NEUTRAL": 0.6191
+      },
+      "raw_ece": 0.0692,
+      "raw_brier": 0.464,
+      "raw_nll": 0.8052,
+      "temperature": 1.5748,
+      "calibrated_ece": 0.0506,
+      "ece_delta": -0.0186,
+      "calibrated_brier": 0.455,
+      "calibrated_nll": 0.7686,
+      "inference_wall_seconds": 3.181,
+      "inference_ms_per_sample": 2.651,
+      "inference_throughput_samples_per_sec": 377.2
+    },
+    "deltas_vs_untuned": {
+      "accuracy_delta": 0.335,
+      "macro_f1_delta": 0.4999,
+      "calibrated_ece_delta": 0.0465
+    },
+    "deltas_vs_cpu_heuristic": {
+      "accuracy_delta": 0.335,
+      "macro_f1_delta": 0.4999
+    }
+  },
+  "fp32_vs_amp_benchmark": {
+    "batch_size": 32,
+    "max_length": 256,
+    "warmup_steps": 5,
+    "timed_steps": 30,
+    "cuda_fp32": {
+      "mean_step_ms": 533.27,
+      "p50_step_ms": 533.18,
+      "p95_step_ms": 538.41,
+      "throughput_samples_per_sec": 60.0,
+      "peak_vram_allocated_mb": 2970.8,
+      "peak_vram_reserved_mb": 3132.0
+    },
+    "cuda_amp_fp16": {
+      "mean_step_ms": 219.16,
+      "p50_step_ms": 219.17,
+      "p95_step_ms": 219.83,
+      "throughput_samples_per_sec": 146.0,
+      "peak_vram_allocated_mb": 2189.4,
+      "peak_vram_reserved_mb": 2284.0
+    },
+    "comparison": {
+      "amp_speedup_ratio": 2.433,
+      "latency_reduction_pct": 58.9,
+      "peak_vram_allocated_saved_mb": 781.4,
+      "peak_vram_allocated_saved_pct": 26.3
+    }
+  },
+  "torch_profiler_summary": {
+    "active_steps_profiled": 5,
+    "batch_size": 16,
+    "top_cuda_time_ops": [
+      {
+        "name": "ProfilerStep*",
+        "calls": 5,
+        "cuda_time_total_ms": 871.792,
+        "self_cuda_time_ms": 486.496,
+        "cpu_time_total_ms": 871.754,
+        "self_cuda_memory_mb": -8919.53
+      },
+      {
+        "name": "aten::linear",
+        "calls": 740,
+        "cuda_time_total_ms": 321.977,
+        "self_cuda_time_ms": 9.156,
+        "cpu_time_total_ms": 234.873,
+        "self_cuda_memory_mb": -744.7
+      },
+      {
+        "name": "aten::mm",
+        "calls": 710,
+        "cuda_time_total_ms": 129.731,
+        "self_cuda_time_ms": 129.731,
+        "cpu_time_total_ms": 24.274,
+        "self_cuda_memory_mb": 2541.12
+      },
+      {
+        "name": "autograd::engine::evaluate_function: AddmmBackward0",
+        "calls": 175,
+        "cuda_time_total_ms": 127.921,
+        "self_cuda_time_ms": 3.782,
+        "cpu_time_total_ms": 53.031,
+        "self_cuda_memory_mb": -1991.63
+      },
+      {
+        "name": "AddmmBackward0",
+        "calls": 175,
+        "cuda_time_total_ms": 123.808,
+        "self_cuda_time_ms": 1.916,
+        "cpu_time_total_ms": 49.223,
+        "self_cuda_memory_mb": 0.0
+      },
+      {
+        "name": "aten::to",
+        "calls": 1450,
+        "cuda_time_total_ms": 112.013,
+        "self_cuda_time_ms": 14.016,
+        "cpu_time_total_ms": 112.465,
+        "self_cuda_memory_mb": 0.0
+      },
+      {
+        "name": "aten::_to_copy",
+        "calls": 1290,
+        "cuda_time_total_ms": 97.997,
+        "self_cuda_time_ms": 18.881,
+        "cpu_time_total_ms": 58.107,
+        "self_cuda_memory_mb": 0.0
+      },
+      {
+        "name": "aten::addmm",
+        "calls": 190,
+        "cuda_time_total_ms": 97.135,
+        "self_cuda_time_ms": 96.631,
+        "cpu_time_total_ms": 10.295,
+        "self_cuda_memory_mb": 1430.12
+      },
+      {
+        "name": "aten::copy_",
+        "calls": 1315,
+        "cuda_time_total_ms": 74.66,
+        "self_cuda_time_ms": 74.66,
+        "cpu_time_total_ms": 13.728,
+        "self_cuda_memory_mb": 0.0
+      },
+      {
+        "name": "autograd::engine::evaluate_function: ToCopyBackward0",
+        "calls": 390,
+        "cuda_time_total_ms": 69.373,
+        "self_cuda_time_ms": 2.863,
+        "cpu_time_total_ms": 33.275,
+        "self_cuda_memory_mb": -2289.76
+      }
+    ],
+    "top_cuda_memory_ops": [
+      {
+        "name": "aten::empty_strided",
+        "calls": 1825,
+        "self_cuda_memory_mb": 6278.36,
+        "cuda_time_total_ms": 8.599
+      },
+      {
+        "name": "aten::empty",
+        "calls": 965,
+        "self_cuda_memory_mb": 4164.57,
+        "cuda_time_total_ms": 3.708
+      },
+      {
+        "name": "aten::mm",
+        "calls": 710,
+        "self_cuda_memory_mb": 2541.12,
+        "cuda_time_total_ms": 129.731
+      },
+      {
+        "name": "aten::addmm",
+        "calls": 190,
+        "self_cuda_memory_mb": 1430.12,
+        "cuda_time_total_ms": 97.135
+      },
+      {
+        "name": "aten::add",
+        "calls": 180,
+        "self_cuda_memory_mb": 1380.25,
+        "cuda_time_total_ms": 26.133
+      },
+      {
+        "name": "aten::mul",
+        "calls": 195,
+        "self_cuda_memory_mb": 1080.08,
+        "cuda_time_total_ms": 15.438
+      },
+      {
+        "name": "aten::gelu",
+        "calls": 30,
+        "self_cuda_memory_mb": 720.0,
+        "cuda_time_total_ms": 9.746
+      },
+      {
+        "name": "aten::gelu_backward",
+        "calls": 30,
+        "self_cuda_memory_mb": 720.0,
+        "cuda_time_total_ms": 14.44
+      },
+      {
+        "name": "aten::resize_",
+        "calls": 70,
+        "self_cuda_memory_mb": 240.02,
+        "cuda_time_total_ms": 0.438
+      },
+      {
+        "name": "aten::bitwise_and",
+        "calls": 10,
+        "self_cuda_memory_mb": 5.0,
+        "cuda_time_total_ms": 0.276
+      }
+    ],
+    "table_summary": "-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  \n                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg       CPU Mem  Self CPU Mem      CUDA Mem  Self CUDA Mem    # of Calls  \n-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  \n                                          ProfilerStep*        42.45%     552.396ms        66.99%     871.754ms     174.351ms     486.496ms        36.99%     871.792ms     174.358ms      64.12 Kb    -256.97 Kb           0 b      -8.71 Gb             5  \n                                           aten::linear         2.92%      38.060ms        18.05%     234.873ms     317.396us       9.156ms         0.70%     321.977ms     435.104us           0 b           0 b       5.21 Gb    -744.70 Mb           740  \n                                               aten::mm         1.87%      24.274ms         1.87%      24.274ms      34.189us     129.731ms         9.86%     129.731ms     182.720us           0 b           0 b       2.48 Gb       2.48 Gb           710  \n    autograd::engine::evaluate_function: AddmmBackward0         0.26%       3.420ms         4.08%      53.031ms     303.034us       3.782ms         0.29%     127.921ms     730.977us           0 b           0 b    -453.86 Mb      -1.94 Gb           175  \n                                         AddmmBackward0         0.34%       4.457ms         3.78%      49.223ms     281.272us       1.916ms         0.15%     123.808ms     707.474us           0 b           0 b       1.50 Gb           0 b           175  \n                                               aten::to         4.18%      54.357ms         8.64%     112.465ms      77.562us      14.016ms         1.07%     112.013ms      77.250us           0 b           0 b       4.19 Gb           0 b          1450  \n                                         aten::_to_copy         3.15%      40.950ms         4.47%      58.107ms      45.044us      18.881ms         1.44%      97.997ms      75.967us           0 b           0 b       4.19 Gb           0 b          1290  \n                                            aten::addmm         0.75%       9.758ms         0.79%      10.295ms      54.182us      96.631ms         7.35%      97.135ms     511.237us           0 b           0 b       1.58 Gb       1.40 Gb           190  \n                                            aten::copy_         1.06%      13.728ms         1.06%      13.728ms      10.440us      74.660ms         5.68%      74.660ms      56.776us           0 b           0 b           0 b           0 b          1315  \nautograd::engine::evaluate_function: ToCopyBackward0...         0.58%       7.487ms         2.56%      33.275ms      85.320us       2.863ms         0.22%      69.373ms     177.879us           0 b           0 b    -110.87 Mb      -2.24 Gb           390  \nautograd::engine::evaluate_function: ScaledDotProduc...         0.07%     931.300us         5.19%      67.576ms       2.253ms     122.000us         0.01%      68.552ms       2.285ms        -480 b        -480 b    -425.62 Mb    -965.62 Mb            30  \n            ScaledDotProductEfficientAttentionBackward0         0.06%     733.100us         5.12%      66.644ms       2.221ms     192.000us         0.01%      68.430ms       2.281ms           0 b           0 b     540.00 Mb           0 b            30  \n-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  \nSelf CPU time total: 1.301s\nSelf CUDA time total: 1.315s\n"
+  },
+  "reloaded_adapter_smoke_test": {
+    "backend": "cuda_lora",
+    "device": "cuda",
+    "predictions": [
+      {
+        "claim": "Fox 2000 Pictures released the film Soul Food.",
+        "evidence": "Soul Food is a 1997 American comedy-drama film produced by Kenneth Edmonds and released by Fox 2000 Pictures.",
+        "label": "SUPPORTED",
+        "aegis_stance": "SUPPORTS",
+        "confidence": 0.5391,
+        "probabilities": {
+          "SUPPORTED": 0.5391,
+          "REFUTED": 0.118287,
+          "NEUTRAL": 0.342613
+        },
+        "calibrated": true,
+        "temperature": 1.574828,
+        "backend": "cuda_lora",
+        "device": "cuda",
+        "rationale": "LoRA (distilroberta-base, r=8) on cuda."
+      },
+      {
+        "claim": "Telemundo is an English-language television network.",
+        "evidence": "Telemundo is an American Spanish-language terrestrial television network owned by Comcast through NBCUniversal.",
+        "label": "NEUTRAL",
+        "aegis_stance": "MENTIONS",
+        "confidence": 0.403118,
+        "probabilities": {
+          "SUPPORTED": 0.367996,
+          "REFUTED": 0.228886,
+          "NEUTRAL": 0.403118
+        },
+        "calibrated": true,
+        "temperature": 1.574828,
+        "backend": "cuda_lora",
+        "device": "cuda",
+        "rationale": "LoRA (distilroberta-base, r=8) on cuda."
+      },
+      {
+        "claim": "The company opened a factory in Brazil in 2024.",
+        "evidence": "The company was founded in 1998 and maintains its global headquarters in Chicago.",
+        "label": "NEUTRAL",
+        "aegis_stance": "MENTIONS",
+        "confidence": 0.593226,
+        "probabilities": {
+          "SUPPORTED": 0.068638,
+          "REFUTED": 0.338136,
+          "NEUTRAL": 0.593226
+        },
+        "calibrated": true,
+        "temperature": 1.574828,
+        "backend": "cuda_lora",
+        "device": "cuda",
+        "rationale": "LoRA (distilroberta-base, r=8) on cuda."
+      }
+    ]
+  }
+}

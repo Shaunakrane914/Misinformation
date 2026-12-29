@@ -5,7 +5,8 @@ brand incidents and statements attributed to public figures.
 
 [Live application](https://aegis-protocol-110.pages.dev/) ·
 [Architecture](docs/ARCHITECTURE.md) · [API](docs/api/README.md) ·
-[Testing](docs/TESTING.md) · [Evaluation](docs/EVALUATION.md)
+[Testing](docs/TESTING.md) · [Evaluation](docs/EVALUATION.md) ·
+[GPU LoRA Stance Verifier](docs/GPU_LORA_STANCE_VERIFIER.md)
 
 ## What it does
 
@@ -41,7 +42,9 @@ extraction limits and downloadable reports.
   PostgreSQL/pgvector `StatefulSet` (`deploy/k8s/`).
 - **Evaluation:** offline regression/security tests, frozen v1 (104-scenario) & v2
   (54-entity zero-overlap multi-chunk) retrieval benchmarks, 100-claim E2E grounded RAG
-  ablation, post-hoc calibrated WELFake baseline, and concurrent async HTTP load benchmarks.
+  ablation, post-hoc calibrated WELFake baseline, concurrent async HTTP load benchmarks,
+  and an RTX 3050 CUDA AMP FP16 PEFT LoRA claim-evidence stance verifier
+  ([GPU LoRA benchmark](docs/GPU_LORA_STANCE_VERIFIER.md)).
 
 The implementation lives in [backend](backend/), [frontend](frontend/) and
 [tests](tests/). See [architecture and tradeoffs](docs/ARCHITECTURE.md) for the

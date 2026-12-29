@@ -37,6 +37,12 @@ from backend.services.claim_intelligence.assessment import (
     AllegationAssessmentEngine,
     assessment_engine,
 )
+from backend.services.claim_intelligence.lora_stance_verifier import (
+    LoRAStanceConfig,
+    LoRAStancePrediction,
+    LoRAStanceVerifier,
+    TemperatureScaler,
+)
 
 __all__ = [
     "AllegationMatrixItem",
@@ -60,5 +66,9 @@ __all__ = [
     "corroboration_detector",
     "AllegationAssessmentEngine",
     "assessment_engine",
+    "LoRAStanceConfig",
+    "LoRAStancePrediction",
+    "LoRAStanceVerifier",
+    "TemperatureScaler",
 ]
 

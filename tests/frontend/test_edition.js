@@ -11,6 +11,16 @@ function loadModule(name) {
 async function run() {
   const { project, safeUrl, experiment } = await loadModule('report.js');
   const { example } = await loadModule('example.js');
+  const { firstStatement } = await loadModule('missions.js');
+  const sentence = 'An example company published its latest annual report.';
+  assert.equal(firstStatement('# About us\n' + sentence + ' Extra text. '.repeat(400)), sentence);
+  assert.ok(firstStatement('x'.repeat(5000)).length <= 420);
+  const matched = project({ verification_status:'SOURCE_ATTRIBUTION', verdict:'TRUE',
+    supporting_evidence:[{url:'https://example.org/about', text:sentence}] },'claim',sentence);
+  assert.match(matched.headline, /supplied page/);
+  assert.match(project({verification_status:'RETRIEVAL_FAILED'},'claim','x').headline, /retrieve/);
+  assert.match(project({verification_status:'SERVICE_ERROR'},'claim','x').headline, /unavailable/);
+  assert.match(project({evidence:[{url:'https://example.org',text:'About'}]},'topic','x').headline,/No dated/);
   const sample = example();
   const demo = project(sample, 'demo', sample._meta.query);
   const group = demo.groups[0];

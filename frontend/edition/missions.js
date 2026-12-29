@@ -54,6 +54,12 @@ function publicUrl(text){
 
 // This panel exists only for the active investigation. Reports keep their
 // individual evidence and verdicts even if the next specialist fails.
+export function firstStatement(text){
+ const lines=String(text||'').split(/\n+/).map(line=>line.trim()).filter(Boolean);
+ const sentence=lines.flatMap(line=>line.split(/(?<=[.!?])\s+/))
+   .find(s=>s.length>=24 && s.length<=420 && !/^(?:#|https?:|!\[|\[)/i.test(s));
+ return sentence || (lines[0]||'').slice(0,420);
+}
 export function missionPanel(host,results,selected,popup,select,launch){
  const esc=window.escapeHtml;
  const current=results[selected];
@@ -68,28 +74,37 @@ export function missionPanel(host,results,selected,popup,select,launch){
      <p>${overlap.left&&overlap.right?overlap.same.length+(overlap.same.length===1?' exact URL match':' exact URL matches')+' across the two record sets.':'One or both reports have no record URLs to compare.'} Different URLs can repeat the same source.</p>
      <div class="tool-list">${overlap.same.map(url=>`<a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${esc(url)}</a>`).join('')}</div>`);
  };
- function follow(passage){
+ function follow(passage,origin){
    const report=current.report;
    let subject=passage||report.query;
    let next=passage?'claim':current.kind==='claim'?'topic':'claim';
    if(!passage&&current.kind!=='claim'){
      const row=report.lead;
-     subject=row?.passages[0]?.text||row?.text||'';
+     subject=firstStatement(row?.passages[0]?.text||row?.text);
+     origin=row?.passages[0]?.url||row?.url;
    }
    popup('Continue the investigation',`<form id="followTask">
      <label>Send to<select id="followAgent">${Object.keys(routes).filter(k=>k!=='saved').map(k=>`<option value="${k}" ${next===k?'selected':''}>${esc(routes[k][0])}</option>`).join('')}</select></label>
      <label>Review the task<textarea id="followText" rows="5" required></textarea></label>
+     <label id="followSourceLabel">Source URL (optional)<input type="url" maxlength="2048" id="followSource"></label>
      <p id="followNote"></p><p id="followError" role="alert"></p>
      <button class="primary">Run investigation →</button></form>`);
    const form=document.getElementById('followTask'), agent=form.querySelector('select'), field=form.querySelector('textarea');
    field.value=subject;
-   agent.onchange=()=>{form.querySelector('#followNote').textContent=routes[agent.value][1]+' Only the text above will be sent. Your earlier results stay available.'};
+   const source=form.querySelector('#followSource');
+   source.value=origin&&publicUrl(origin)&&origin.length<=2048?origin:'';
+   agent.onchange=()=>{
+     source.disabled=!['claim','cross'].includes(agent.value);
+     form.querySelector('#followSourceLabel').hidden=source.disabled;
+     form.querySelector('#followNote').textContent=routes[agent.value][1]+
+       (source.disabled?' Only the task text will be sent.':' Review the statement and source before submitting.');
+   };
    agent.onchange();
    form.onsubmit=e=>{
     e.preventDefault();
-    const q=field.value.trim(),warning=validate(agent.value,q);
+    const q=field.value.trim(),url=source.disabled?'':source.value.trim(),warning=validate(agent.value,q,url);
     if(warning){form.querySelector('#followError').textContent=warning;return}
-    form.closest('dialog').close();launch(agent.value,q);
+    form.closest('dialog').close();launch(agent.value,q,url);
    };
  }
  host.hidden=false;

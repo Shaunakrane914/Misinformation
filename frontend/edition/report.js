@@ -188,9 +188,18 @@ export function project(data, mode, query) {
   if (mode === 'demo') {
     headline = r.summary;
     detail = gaps[0];
-  } else if (failed) {
+  } else if (data.verification_status === 'SYNTHESIS_UNAVAILABLE' || data.verification_status === 'SERVICE_ERROR') {
+    headline = data.verification_status === 'SERVICE_ERROR' ? 'The research service was unavailable.' : 'The verifier could not assess the retrieved text.';
+    detail = plain(data.explanation) || 'No verdict was reached. Try again later.';
+  } else if (data.verification_status === 'SOURCE_ATTRIBUTION' && inspectable) {
+    headline = 'The supplied page contains this statement.';
+    detail = plain(data.explanation);
+  } else if (failed || data.verification_status === 'RETRIEVAL_FAILED') {
     headline = 'Aegis couldn’t retrieve evidence.';
-    detail = plain(acquisition?.message) || plain(r.summary) || 'The search could not establish an answer.';
+    detail = plain(acquisition?.message) || plain(data.explanation) || plain(r.summary) || 'The search could not establish an answer.';
+  } else if (topic && !reported.some(row => time(row.date) && linked(row))) {
+    headline = 'No dated reporting established a trend.';
+    detail = 'Undated sources can provide background. They do not show what is happening now.';
   } else if (mode === 'link') {
     headline = lead?.title || 'Source text unavailable.';
   } else if (!inspectable && label && !['UNVERIFIED', 'INSUFFICIENT_EVIDENCE'].includes(verdict)) {

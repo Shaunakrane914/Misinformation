@@ -925,7 +925,7 @@ export function desk(
         reader();
         break;
       case 'verify':
-        verify?.(lines(active)[pass]);
+        verify?.(lines(active)[pass], active.url);
         break;
       case 'copy': {
         const text = [

@@ -817,8 +817,9 @@ class HarvestingEngine:
                            and item.metadata.get("harvest_acquisition_eligible") and _source_body_admissible(item)]
                 # Concrete task-appropriate titles, then article-shaped paths;
                 # hostname is never treated as entity/independence evidence.
-                pending.sort(key=lambda item: _read_priority(item, target, domain,
-                                                           read_host_counts, read_publisher_counts))
+                pending.sort(key=lambda item: (
+                    item.metadata.get("source_kind") != "USER_SUPPLIED_SOURCE",
+                    _read_priority(item, target, domain, read_host_counts, read_publisher_counts)))
                 selected, round_hosts = [], Counter()
                 for item in pending:
                     if adaptive_controller:
@@ -913,6 +914,11 @@ class HarvestingEngine:
              'status': 'CANDIDATE_ONLY_READER_GATES_PENDING'} for item in seeds]
         emit("HARVEST_DISCOVERY")
         try:
+            # Use the regular guarded reader and shared attempt ledger before
+            # discovery can exhaust the deadline. The pipelined scheduler owns
+            # its counters and schedules reads concurrently with discovery.
+            if source_url and pipeline is None:
+                read_available(1)
             # Small provider-bulkheaded waves rather than one giant worker queue.
             wave_size = 3 if adaptive_controller else min(6, max(3, profile.max_queries // 2))
             for offset in (range(0, len(queries), wave_size) if pipeline is None else ()):

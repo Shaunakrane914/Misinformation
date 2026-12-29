@@ -30,6 +30,7 @@ class ResearchAgent:
 
     def __init__(self):
         self.last_retrieval = None
+        self.request_timeout = None
         self.last_research_result: Optional[ResearchResult] = None
         logger.info("[ResearchAgent] Initialized with unified ResearchEngine and GeminiService")
 
@@ -91,49 +92,39 @@ class ResearchAgent:
 
     @classmethod
     def _ground_stance_entries(cls, entries: List[Any], inv_items: List[Any]) -> List[Dict[str, Any]]:
-        """Map LLM supporting/refuting strings or dicts back to verified captured sources."""
-        if not entries or not inv_items:
-            return []
-        grounded: List[Dict[str, Any]] = []
-        used_urls = set()
-
-        def _tokens(val: str) -> set:
-            return set(re.findall(r"[a-z0-9]{3,}", (val or "").lower()))
-
-        item_tokens = [
-            (it, _tokens(f"{getattr(it, 'title', '')} {getattr(it, 'source_name', '')} {getattr(it, 'relevant_excerpt', '') or getattr(it, 'content', '')}"))
-            for it in inv_items
-        ]
+        """Use only a passage actually present in a captured document."""
+        grounded = []
+        seen = set()
         for entry in entries:
-            if isinstance(entry, dict) and str(entry.get("url") or "").startswith(("http://", "https://")) and str(entry.get("text") or "").strip():
-                grounded.append(entry)
-                used_urls.add(entry["url"])
+            data = entry if isinstance(entry, dict) else {"text": entry}
+            text = " ".join(str(data.get("text") or data.get("quote") or "").split())
+            if len(text) < 12 or len(text) > 500:
                 continue
-            text_val = (
-                str(entry.get("text") or entry.get("quote") or entry.get("summary") or "")
-                if isinstance(entry, dict)
-                else str(entry)
-            ).strip()
-            if not text_val:
-                continue
-            e_toks = _tokens(text_val)
-            best_it = None
-            best_score = -1.0
-            for it, it_toks in item_tokens:
-                if not e_toks or not it_toks:
+            for item in inv_items:
+                url = getattr(item, "canonical_url", "")
+                if not url.startswith(("https://", "http://")) or (data.get("url") and data["url"] != url):
                     continue
-                overlap = len(e_toks & it_toks) / max(1, len(e_toks))
-                if getattr(it, "canonical_url", "") in used_urls:
-                    overlap *= 0.85
-                if overlap > best_score:
-                    best_score = overlap
-                    best_it = it
-            if best_it is None:
-                best_it = inv_items[0]
-            built = cls._build_structured_item(best_it, override_text=text_val)
-            if built and str(built.get("url") or "").startswith(("http://", "https://")):
+                meta = getattr(item, "metadata", None) or {}
+                if meta.get("evidentiary_use") == "DISCOVERY_ONLY":
+                    continue
+                passages = [p for p in meta.get("passages") or [] if isinstance(p, dict)]
+                passages.append({"text": getattr(item, "content", "")})
+                matched = None
+                for passage in passages:
+                    captured = " ".join(str(passage.get("text") or "").split())
+                    if not captured:
+                        continue
+                    # Do not accept a substring that drops "not", "allegedly", etc.
+                    if text in re.split(r"(?<=[.!?])\s+", captured) or text == captured:
+                        matched = passage
+                        break
+                if matched is None or (url, text) in seen:
+                    continue
+                built = cls._build_structured_item(item, override_text=text)
+                built.update({key: matched.get(key) for key in ("passage_id", "start", "end")})
                 grounded.append(built)
-                used_urls.add(built["url"])
+                seen.add((url, text))
+                break
         return grounded
 
     def gather_evidence_structured(self, claim_text: str, source_url: Optional[str] = None) -> Dict[str, Any]:
@@ -153,6 +144,7 @@ class ResearchAgent:
                 domain="fact_check",
                 intent="verify factual truth and investigate primary records",
                 source_url=source_url,
+                timeout_seconds=self.request_timeout,
                 agent_name="research_agent",
                 deep_read_budget=15 if deeper_capture else 6,
                 max_candidates=75 if deeper_capture else 35,
@@ -196,7 +188,7 @@ class ResearchAgent:
             # When retrieval or RAG filtering yields no eligible passages, return
             # an auditable abstention and never promote rejected sources.
             abstention = {
-                "status": "NO_GROUNDED_EVIDENCE",
+                "status": "NO_GROUNDED_EVIDENCE" if res is not None else "SERVICE_ERROR",
                 "what_we_know": [],
                 "what_sources_say": [],
                 "primary_evidence": [],
@@ -253,8 +245,8 @@ Respond ONLY in valid JSON matching this schema:
   "primary_evidence": ["official document citation 1"],
   "what_disagrees": ["contradicting point 1"],
   "what_is_unknown": ["unresolved gap 1"],
-  "supporting_evidence": ["concrete supporting point 1", "concrete supporting point 2"],
-  "refuting_evidence": ["concrete refuting point 1"],
+  "supporting_evidence": ["exact verbatim supporting passage from one supplied document"],
+  "refuting_evidence": ["exact verbatim refuting passage from one supplied document"],
   "overall_evidence_confidence": 0.0 to 1.0,
   "sources_analyzed": ["source description 1", "source description 2"]
 }}

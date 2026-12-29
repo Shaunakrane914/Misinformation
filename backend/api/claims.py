@@ -51,6 +51,7 @@ from backend.services.research.source_lineage import SourceLineageEngine
 from backend.services.research.replay_ledger import replay_ledger
 from backend.services.research.research_models import EvidenceItem, SourceRole, SourceTier
 from backend.services.report_builder import ReportBuilder
+from backend.services.research.source_attribution import check_description, split_source
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +72,13 @@ def get_claim_ingestion_agent():
 
 
 def get_research_agent():
-    global _research_agent
-    if _research_agent is None:
-        from backend.agents.research_agent import ResearchAgent
-        _research_agent = ResearchAgent()
-    return _research_agent
+    # The agent holds last_research_result. Never share it between HTTP requests.
+    if _research_agent is not None:
+        return _research_agent
+    from backend.agents.research_agent import ResearchAgent
+    agent = ResearchAgent()
+    agent.request_timeout = 36.0
+    return agent
 
 
 def get_investigator_agent():
@@ -165,6 +168,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
     """
     start_time = time.perf_counter()
     claim_raw = request.claim_text.strip()
+    research_text, source_url = split_source(claim_raw, request.source_url)
     logger.info(f"[API] POST /api/claims/verify - Claim: {claim_raw[:60]}...")
 
     if not claim_raw:
@@ -173,83 +177,59 @@ def verify_claim_sync(request: ClaimVerifyRequest):
     try:
         # 1. Normalization & Atomic Claim Decomposition via ClaimIngestionAgent
         claim_ingestion = get_claim_ingestion_agent()
-        ingest_res = claim_ingestion.ingest(claim_text=claim_raw, source_url=request.source_url)
+        ingest_res = claim_ingestion.ingest(claim_text=claim_raw, source_url=source_url)
         norm_text = ingest_res.get("normalized_text") or claim_raw
         claim_hash = ingest_res.get("claim_hash") or hashlib.sha256(norm_text.encode('utf-8')).hexdigest()
         claim_uuid = str(ingest_res.get("claim_id") or "")
-        atomic_claims = claim_ingestion.decompose_claim(norm_text)
+        target = research_text if research_text != claim_raw else norm_text
+        atomic_claims = claim_ingestion.decompose_claim(target)
 
         # 2. Gather Evidence via ResearchAgent using shared ResearchEngine
         research_agent = get_research_agent()
-        evidence_json = {}
-        try:
-            evidence_json = research_agent.gather_evidence_structured(norm_text, source_url=request.source_url)
-        except Exception as e_ev:
-            logger.warning(f"[VerifySync] Research structured evidence note: {e_ev}")
+        attribution = check_description(research_text, source_url)
+        if attribution:
+            evidence_json = {"supporting_evidence": [attribution], "refuting_evidence": [],
+                             "status": "SOURCE_ATTRIBUTION"}
+            investigation_res = {
+                "verdict": "SUPPORTED", "confidence": None, "severity": "Low",
+                "reasoning": "The supplied About page says “" + attribution["text"]
+                             + "” This verifies the wording on that page only.",
+            }
+        else:
             try:
-                evidence_str = research_agent.gather_evidence(norm_text, source_url=request.source_url)
-                if isinstance(evidence_str, str):
-                    cleaned_ev = evidence_str.strip()
-                    if cleaned_ev.startswith("```json"):
-                        cleaned_ev = cleaned_ev.split("```json")[1].split("```")[0].strip()
-                    elif cleaned_ev.startswith("```"):
-                        cleaned_ev = cleaned_ev.split("```")[1].split("```")[0].strip()
-                    evidence_json = json.loads(cleaned_ev)
-                elif isinstance(evidence_str, dict):
-                    evidence_json = evidence_str
-            except Exception as e_ev2:
-                logger.warning(f"[VerifySync] Fallback evidence note: {e_ev2}")
-                evidence_json = {"supporting_evidence": [], "refuting_evidence": [], "overall_evidence_confidence": 0.0}
-        if not isinstance(evidence_json, dict):
-            evidence_json = {"supporting_evidence": [], "refuting_evidence": [], "overall_evidence_confidence": 0.0}
+                evidence_json = research_agent.gather_evidence_structured(target, source_url=source_url)
+                if not isinstance(evidence_json, dict):
+                    evidence_json = {"status": "SERVICE_ERROR"}
+            except Exception:
+                logger.exception("[VerifySync] Evidence collection failed")
+                evidence_json = {"status": "SERVICE_ERROR"}
 
-        # 3. Investigate & Stance Reason via InvestigatorAgent
-        investigator_agent = get_investigator_agent()
-        try:
-            investigation_res = investigator_agent.process(norm_text, evidence_json)
-            if isinstance(investigation_res, str):
-                investigation_res = investigator_agent.extract_verdict(investigation_res)
-        except Exception as e_inv:
-            logger.warning(f"[VerifySync] Investigation note: {e_inv}")
-            try:
-                investigation_res = investigator_agent.investigate(norm_text, evidence_json)
-                if isinstance(investigation_res, str):
-                    investigation_res = investigator_agent.extract_verdict(investigation_res)
-            except Exception as e_inv2:
-                investigation_res = {
-                    "verdict": "Unverified",
-                    "confidence": None,
-                    "reasoning": "Investigation incomplete due to downstream processing error.",
-                    "severity": "Low"
-                }
-
-        if isinstance(investigation_res, str):
-            investigation_res = investigator_agent.extract_verdict(investigation_res)
+            investigation_res = {"verdict": "Unverified", "confidence": None, "severity": "Low"}
+            if evidence_json.get("supporting_evidence") or evidence_json.get("refuting_evidence"):
+                try:
+                    investigator_agent = get_investigator_agent()
+                    result = investigator_agent.process(target, evidence_json)
+                    if isinstance(result, str):
+                        result = investigator_agent.extract_verdict(result)
+                    if not isinstance(result, dict) or not result.get("verdict"):
+                        raise ValueError("No structured verdict")
+                    investigation_res = result
+                except Exception:
+                    logger.exception("[VerifySync] Stance assessment failed")
+                    evidence_json["status"] = "SYNTHESIS_UNAVAILABLE"
 
         # 4. Multi-channel Social Radar derived from Research Engine & Native Router
         rc = evidence_json.get("research_corpus") or {}
+        if not isinstance(rc, dict):
+            rc = rc.to_dict() if hasattr(rc, "to_dict") else {}
+            evidence_json["research_corpus"] = rc
         social_srcs = rc.get("social_sources", [])
         reddit_items = [s for s in social_srcs if s.get("channel") == "reddit" or "reddit.com" in s.get("canonical_url", "")]
         twitter_items = [s for s in social_srcs if s.get("channel") in ("twitter", "x") or "twitter.com" in s.get("canonical_url", "")]
         youtube_items = [s for s in rc.get("video_sources", []) if s.get("channel") == "youtube" or "youtube.com" in s.get("canonical_url", "")]
         news_items = [s for s in rc.get("primary_sources", []) + rc.get("deep_read_sources", []) if s.get("channel") in ("news", "rss")]
 
-        # If social items weren't part of primary corpus, route non-blocking query via AgentReachService
-        if not (reddit_items or twitter_items or youtube_items):
-            try:
-                from backend.services.agent_reach import agent_reach_service
-                radar_res = agent_reach_service.retrieve_many(
-                    channel_queries={"news": [{"query_text": norm_text}], "web": [{"query_text": norm_text}]},
-                    domain="fact_check",
-                    budget={"max_queries_per_channel": 1, "max_results_per_query": 3, "max_total_evidence": 6},
-                    perform_reads=False,
-                    timeout=4.0
-                )
-                for f in radar_res.fragments:
-                    news_items.append({"title": f.title, "url": f.url, "source": f.author or f.platform})
-            except Exception as e_radar:
-                logger.debug(f"[VerifySync] Radar fallback notice: {e_radar}")
-
+        # Do not launch another discovery pass for optional social counters.
         # 5. Narrative Forensics: Empirical Lexical Entropy (No synthetic defaults)
         tokens = re.findall(r"\b[a-zA-Z]{2,}\b", norm_text.lower())
         mandel_r2 = None
@@ -312,7 +292,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             
             assess = relevance_gate.evaluate_item(
                 type("Item", (), {"id": "sup", "title": title_val, "snippet": text_val, "url": url_val or "", "canonical_url": url_val or "", "content": text_val})(),
-                target_entity=norm_text,
+                target_entity=target,
                 domain="fact_check"
             )
             if not assess.is_accepted:
@@ -342,7 +322,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
 
             assess = relevance_gate.evaluate_item(
                 type("Item", (), {"id": "ref", "title": title_val, "snippet": text_val, "url": url_val or "", "canonical_url": url_val or "", "content": text_val})(),
-                target_entity=norm_text,
+                target_entity=target,
                 domain="fact_check"
             )
             if not assess.is_accepted:
@@ -363,11 +343,22 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                 })
 
         evidence_backed = any(inspectable(item) for item in supporting_list + refuting_list)
-        if not evidence_backed:
+        verification_status = evidence_json.get("status")
+        if not evidence_backed or verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE"}:
             clean_verdict = "INSUFFICIENT_EVIDENCE"
             conf_int = None
-            explanation = "The research response supplied no source-linked passage to substantiate a verdict."
+            if verification_status == "SERVICE_ERROR":
+                explanation = "The research service failed before it could return evidence. No verdict was reached."
+            elif verification_status == "SYNTHESIS_UNAVAILABLE":
+                explanation = "Sources were retrieved but the verifier could not assess them. No verdict was reached."
+            elif evidence_json.get("investigated_sources") or rc.get("deep_read_sources") or rejected_claim_evidence:
+                verification_status = "UNRESOLVED"
+                explanation = "The retrieved material did not establish support or contradiction for this claim."
+            else:
+                verification_status = "RETRIEVAL_FAILED"
+                explanation = "No readable evidence was retrieved. Try a direct public article URL. This is not a finding about the claim."
         else:
+            verification_status = "SOURCE_ATTRIBUTION" if attribution else "ASSESSED"
             explanation = investigation_res.get("reasoning") or "No conclusive explanation was supplied."
 
         debunk_stmt = (f"Aegis Fact-Check: Evidence-linked assessment of '{norm_text[:60]}...' is {clean_verdict}. {explanation[:120]}"
@@ -384,7 +375,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                     claim_hash=claim_hash,
                     claim_text=claim_raw,
                     normalized_text=norm_text,
-                    source_url=request.source_url,
+                    source_url=source_url,
                 )
             if existing and existing.get("id"):
                 claim_uuid = str(existing["id"])
@@ -493,6 +484,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
 
         resp_payload = {
             "status": "success",
+            "verification_status": verification_status,
             "claim": norm_text,
             "claim_hash": claim_hash,
             "session_id": session_id,
@@ -528,7 +520,9 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             "debunk_statement": debunk_stmt,
             "action_package": ({"copy_debunk": debunk_stmt} if debunk_stmt else None),
             "execution_time_seconds": duration,
-            "agents_executed": ["ClaimIngestionAgent", "ResearchAgent", "InvestigatorAgent"],
+            "agents_executed": (["ClaimIngestionAgent", "SourceReader"] if attribution else
+                                ["ClaimIngestionAgent", "ResearchAgent"] +
+                                (["InvestigatorAgent"] if "investigator_agent" in locals() else [])),
             "claim_id": canonical_claim_id,
             "funnel": rc_dict.get("funnel") or {
                 "queries_planned": 0,
@@ -567,6 +561,8 @@ def verify_claim_sync(request: ClaimVerifyRequest):
         try:
             active_res = getattr(research_agent, "last_research_result", None)
             actual_corpus = getattr(active_res, "research_corpus", None) if active_res else None
+            if attribution and evidence_backed:
+                actual_corpus = {"evidence_items": lineage_candidates}
             _unified = ReportBuilder.from_claim_result(
                 claim_text=norm_text,
                 verdict={**investigation_res, "verdict": clean_verdict, "confidence": conf_int, "reasoning": explanation, "explanation": explanation} if isinstance(investigation_res, dict) else None,
@@ -576,6 +572,9 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                 queries_planned=len(rc_dict.get("query_log") or []),
             )
             _ur_dict = _unified.to_dict()
+            _ur_dict["verification_status"] = verification_status
+            if verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE", "RETRIEVAL_FAILED", "UNRESOLVED", "SOURCE_ATTRIBUTION"}:
+                _ur_dict["summary"] = explanation
             if evidence_json.get("social_signals"):
                 resp_payload["social_signals"] = evidence_json["social_signals"]
                 _ur_dict["social_signals"] = evidence_json["social_signals"]

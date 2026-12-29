@@ -565,84 +565,36 @@
       try {
         let reportData = null;
 
-        // 1. Primary: Synchronous Multi-Agent Fact-Check (/api/claims/verify)
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          if (userSignal.aborted) break;
-          try {
-            const verifyUrl = window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/verify') : '/api/claims/verify';
-            console.info(`[Aegis Claim] Dispatching to verification pipeline (attempt ${attempt}):`, verifyUrl);
-            const combinedSignal = (typeof AbortSignal !== 'undefined' && AbortSignal.any)
-              ? AbortSignal.any([userSignal, AbortSignal.timeout(45000)])
-              : userSignal;
-            const res = await fetch(verifyUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-              signal: combinedSignal
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (data && (data.verdict || (data.claim && data.claim.verdict))) {
-                reportData = data;
-                reportData._mode = 'BACKEND_INVESTIGATION';
-                break;
-              }
-            } else {
-              console.warn('[Aegis Claim] /api/claims/verify responded with HTTP', res.status);
-            }
-          } catch (verifyErr) {
-            if (userSignal.aborted) break;
-            console.warn(`[Aegis Claim] Direct verify pipeline notice (attempt ${attempt}):`, verifyErr.message);
-            if (attempt === 1) await new Promise(r => setTimeout(r, 2000));
+        // A timed-out POST can still be executing. Never replay it or enqueue a second job.
+        const endpoint = '/api/claims/verify';
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        userSignal.addEventListener('abort', cancel, { once: true });
+        const timer = setTimeout(cancel, 75000);
+        try {
+          if (userSignal.aborted) cancel();
+          const res = await fetch(window.getAegisApiUrl ? window.getAegisApiUrl(endpoint) : endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          if (!res.ok) throw new Error('Verification unavailable (HTTP ' + res.status + '). No verdict was returned.');
+          const data = await res.json();
+          if (data && (data.verdict || data.claim?.verdict)) {
+            reportData = data;
+            reportData._mode = 'BACKEND_INVESTIGATION';
           }
-        }
-
-        // 2. Secondary fallback: Async Submission & Polling (/api/claims/submit)
-        if (!userSignal.aborted && (!reportData || !reportData.verdict)) {
-          try {
-            const submitEndpoints = [
-              (window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/submit') : '/api/claims/submit'),
-              (window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/') : '/api/claims/')
-            ];
-            for (const ep of submitEndpoints) {
-              if (userSignal.aborted) break;
-              try {
-                const subRes = await fetch(ep, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(payload),
-                  signal: (typeof AbortSignal !== 'undefined' && AbortSignal.any)
-                    ? AbortSignal.any([userSignal, AbortSignal.timeout(10000)])
-                    : userSignal
-                });
-                if (subRes.ok) {
-                  const sub = await subRes.json();
-                  if (sub.claim_id) {
-                    for (let i = 0; i < 20; i++) {
-                      if (userSignal.aborted) break;
-                      await new Promise(r => setTimeout(r, 1200));
-                      if (userSignal.aborted) break;
-                      const pollUrl = window.getAegisApiUrl ? window.getAegisApiUrl(`/api/claims/${sub.claim_id}`) : `/api/claims/${sub.claim_id}`;
-                      const pollRes = await fetch(pollUrl, { signal: userSignal });
-                      if (pollRes.ok) {
-                        const pollData = await pollRes.json();
-                        const isDone = pollData.status === 'completed' || pollData.status === 'failed' || Boolean(pollData.verdict);
-                        if (isDone) {
-                          reportData = pollData;
-                          reportData.claim_id = sub.claim_id;
-                          reportData._mode = 'BACKEND_INVESTIGATION';
-                          break;
-                        }
-                      }
-                    }
-                    if (reportData) break;
-                  }
-                }
-              } catch (_) {}
-            }
-          } catch (asyncErr) {
-            if (!userSignal.aborted) console.warn('[Aegis Claim] Async polling notice:', asyncErr.message);
+        } catch (error) {
+          if (!userSignal.aborted) {
+            renderErrorState(text, controller.signal.aborted
+              ? 'The verifier timed out. The original check may still finish. Check history before retrying.'
+              : 'Verification service unavailable. No verdict was returned.');
+            return;
           }
+        } finally {
+          clearTimeout(timer);
+          userSignal.removeEventListener('abort', cancel);
         }
 
         if (userSignal.aborted) {

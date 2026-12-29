@@ -521,7 +521,7 @@
       }
 
       try {
-        const data = await window.AegisResearch.run('/api/scout/analyze', { ticker: rawInput }, progress);
+        const data = await window.AegisResearch.run('/api/scout/analyze', { ticker: rawInput, query: rawInput + ' latest earnings release, investor relations and regulatory filings' }, progress);
 
         currentResearchData = data;
         window.openAegisReader?.(data,'company',rawInput);

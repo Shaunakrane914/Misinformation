@@ -588,7 +588,7 @@
 
       const payload = {
         asset_name: query,
-        query: query,
+        query: (q => /\b(?:past|last)\s+\w+\s+(?:days?|hours?)\b/i.test(q) ? q : q + ' past 7 days')(query),
         category: category,
         mode: currentMode
       };

@@ -133,6 +133,8 @@ function options() {
   $('urlField').hidden = !['claim', 'cross'].includes(mode.value);
   $('depthField').hidden = ['link', 'claim'].includes(mode.value);
   $('url').disabled = $('urlField').hidden;
+  $('statementField').hidden = mode.value !== 'person';
+  $('statement').disabled = $('statementField').hidden;
   $('more').setAttribute('aria-expanded', String(!$('extra').hidden));
   $('more').textContent = $('extra').hidden ? 'Options' : 'Less';
 }
@@ -194,11 +196,12 @@ document.addEventListener('keydown', (e) => {
     leavePlan();
   }
 });
+const trendingQuery = q => /\b(?:past|last)\s+\w+\s+(?:days?|hours?)\b/i.test(q) ? q : q + ' past 7 days';
 const specialists = {
-  topic: ['/api/trending/scan', (q) => ({ asset_name: q, query: q, category: 'general', mode: 'auto' })],
-  company: ['/api/scout/analyze', (q) => ({ ticker: q })],
-  brand: ['/api/brandshield/scan', (q) => ({ brand_name: q, query: q })],
-  person: ['/api/personal/scan', (q) => ({ name: q })],
+  topic: ['/api/trending/scan', (q) => ({ asset_name: q, query: trendingQuery(q), category: 'general', mode: 'auto' })],
+  company: ['/api/scout/analyze', (q) => ({ ticker: q, query: q + ' latest earnings release, investor relations and regulatory filings' })],
+  brand: ['/api/brandshield/scan', (q) => ({ brand_name: q, query: q + ' consumer complaints and product safety notices' })],
+  person: ['/api/personal/scan', (q) => ({ name: q, query: q + ' public statements and interviews' })],
 };
 function home() {
   transition++;
@@ -260,8 +263,8 @@ function show(report, phrase = '', sourceId, tab, compareId) {
   stageView.research(null);
   let verify;
   if (report.mode !== 'demo' && results.length) {
-    verify = missionPanel(mission, results, selectedRun, popup, review, (kind, q) =>
-      investigate(kind, q, true),
+    verify = missionPanel(mission, results, selectedRun, popup, review, (kind, q, url) =>
+      investigate(kind, q, true, url),
     );
   }
   $('backStory').hidden = report.mode !== 'demo';
@@ -345,6 +348,9 @@ $('search').onsubmit = (e) => {
   investigate(kind, q);
 };
 
+function readTimeout(kind) {
+  return kind === 'link' ? 30000 : 75000;
+}
 async function direct(kind, q, signal, sourceUrl) {
   const read = kind === 'link',
     saved = kind === 'saved';
@@ -377,7 +383,12 @@ async function direct(kind, q, signal, sourceUrl) {
   if (read) {
     const text = data.markdown || data.content;
     if (data.status !== 'success' || !text)
-      throw new Error('Could not read this source. It may be inaccessible or blocked.');
+      throw new Error(({
+        ACCESS_DENIED: 'The publisher denied access. Try a public version of the article.',
+        AUTH_REQUIRED: 'The publisher requires a login. Try a public version.',
+        EMPTY_EXTRACTION: 'The page returned no readable article text.',
+        TIMEOUT: 'The publisher did not respond in time.',
+      })[data.failure_kind] || 'The reader could not retrieve this page. No claim was assessed.');
     return {
       summary:
         'Text returned for this URL. Source inspection does not verify a claim. The capture may be incomplete.',
@@ -387,7 +398,7 @@ async function direct(kind, q, signal, sourceUrl) {
   return data;
 }
 
-function investigate(kind, q, follow = false) {
+function investigate(kind, q, follow = false, origin = '') {
   if (current) return;
   if (!follow) clearMission();
   openWorkspace();
@@ -400,7 +411,8 @@ function investigate(kind, q, follow = false) {
     q,
     step: 0,
     depth: follow ? undefined : $('depth').value || undefined,
-    sourceUrl: follow ? '' : $('url').value.trim(),
+    sourceUrl: follow ? origin : $('url').value.trim(),
+    statement: !follow && kind === 'person' ? $('statement').value.trim() : '',
   };
   current = run;
   step(run);
@@ -561,7 +573,7 @@ async function step(run) {
     () => {
       if (!live) run.controller.abort();
     },
-    saved ? 20000 : 300000,
+    saved ? 20000 : live ? 300000 : readTimeout(kind),
   );
   try {
     const data = live
@@ -569,6 +581,7 @@ async function step(run) {
           live[0],
           {
             ...live[1](q),
+            ...(run.statement ? { query: q + ' public statement "' + run.statement + '"' } : {}),
             research_profile: run.depth,
           },
           progress,

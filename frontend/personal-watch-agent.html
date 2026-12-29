@@ -271,10 +271,13 @@
           <input type="text" id="personInput" aria-label="Person or public figure name" placeholder="Enter target name — e.g. Sam Altman, Elon Musk, MrBeast, Virat Kohli, Taylor Swift...">
           <button id="scanBtn" onclick="triggerScan()">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            Scan Identity
+            Find statements
           </button>
         </div>
 
+        <div class="scan-row">
+          <input type="text" maxlength="500" id="statementInput" aria-label="Statement to look up" placeholder="Optional — paste the statement attributed to this person">
+        </div>
         <div class="preset-chips">
           <button type="button" class="chip" onclick="runPreset('Sam Altman')">Sam Altman</button>
           <button type="button" class="chip" onclick="runPreset('Elon Musk')">Elon Musk</button>
@@ -424,6 +427,9 @@
 
       const payload = {
         name: name,
+        query: document.getElementById('statementInput').value.trim()
+          ? name + ' public statement "' + document.getElementById('statementInput').value.trim() + '"'
+          : name + ' public statements and interviews',
         category: category,
         official_handles: twitterHandle ? { twitter: twitterHandle } : {},
         aliases: rawAliases ? rawAliases.split(',').map(s => s.trim()).filter(Boolean) : []
@@ -439,7 +445,7 @@
         renderTruthfulError(error.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg> Scan Identity`;
+        btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg> Find statements`;
       }
     }
 

@@ -7,47 +7,47 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d43693ba9f16dec8dba755734c8dd5b0a2bbeba3
+          ref: dbf0218ce2a687eb9fbe5c8c14469bcc7420b9c4
           persist-credentials: false
-      - name: Compare served production assets with the tested revision
+      - name: Public Aegis verification
         run: |
           python3 -u - <<'PY'
-          from pathlib import Path
-          from urllib.request import Request,urlopen
-          for base in ['https://misinformation-1ouh.onrender.com','https://aegis-protocol-110.pages.dev']:
-              for asset in ['index.html','edition/missions.js','edition/app.js','edition/desk.js','edition/theatre.js','edition/report.js','submit.html','trending-agent.html','scout-agent.html','brandshield-agent.html','personal-watch-agent.html']:
-                  try:
-                      with urlopen(Request(base+'/'+asset,headers={'User-Agent':'Aegis-Release-Verification/1.0'}),timeout=25) as res:
-                          print(base, asset, res.status, 'matches',res.read(500000)==Path('frontend',asset).read_bytes())
-                  except Exception as exc:
-                      print(base,asset,type(exc).__name__,getattr(exc,'code',None))
-          PY
-      - name: Test the rendered reader and follow-up form
-        run: |
-          pip install -q playwright
-          python3 -u - <<'PY'
-          from playwright.sync_api import sync_playwright
-          with sync_playwright() as pw:
-              browser=pw.chromium.launch(channel='chrome',headless=True)
-              page=browser.new_page()
-              page.on('pageerror',lambda error: print('UI error',str(error)[:140]))
-              page.on('response',lambda res: print('api',res.url.split('?')[0],res.status) if '/api/' in res.url else None)
-              page.goto('https://misinformation-1ouh.onrender.com/',wait_until='domcontentloaded',timeout=90000)
-              page.locator('#query').fill('https://openai.com/about/')
-              page.locator('button.go').click()
-              page.locator('#delegate').wait_for(timeout=75000)
-              page.locator('#delegate').click()
-              source=page.locator('#followSource').input_value()
-              text=page.locator('#followText').input_value()
-              print('prefill length',len(text),'source preserved',source=='https://openai.com/about/')
-              assert 5<=len(text)<=420 and source=='https://openai.com/about/'
-              page.locator('#followText').fill('OpenAI describes itself as an AI research and deployment company on its About page.')
-              page.locator('#followTask button.primary').click()
-              page.get_by_text('The supplied page contains this statement.',exact=True).first.wait_for(timeout=100000)
-              print('Verified matching statement on rendered page')
-              browser.close()
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=115) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          import importlib.util
+          from unittest.mock import patch
+          spec=importlib.util.spec_from_file_location("attribution","backend/services/research/source_attribution.py")
+          module=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          isro=module._MISSION_RECORDS["chandrayaan-3"]
+          row=check(api+'/api/agent-reach/read',{"url":isro,"max_chars":50000})
+          content=row.get("content") or row.get("markdown") or ""
+          print('reader state',row.get('status'),row.get('fallback_used'),row.get('url')==isro,(row.get('transport') or {}).get('endpoint')==isro)
+          print('landing phrase',repr(content[max(0,content.find('soft-landed')-190):content.find('soft-landed')+100]))
+          with patch.object(module,'_capture',return_value=row):
+              for year in [2023,2022]:
+                  claim=f"Did India's Chandrayaan-3 land on the Moon on 23 August {year}? Show me the original ISRO source."
+                  event=module.check_landing_date(claim,None)
+                  print('date check',year,event and event['observed'],event and event['matches'])
+                  assert event and event['matches']==(year==2023)
           PY

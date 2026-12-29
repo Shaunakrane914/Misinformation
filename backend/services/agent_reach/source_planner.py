@@ -507,6 +507,17 @@ class SourcePlanningEngine:
         query_base = claim if claim and not entity_only else target
         from backend.services.research.source_quality import VERIFIED_CORPORATE_DOMAINS
         registry_key = re.sub(r"[^a-z0-9]", "", re.sub(r"\([^)]*\)", "", target).lower())
+        # Legal names, exchange symbols and short names can label the same
+        # reviewed issuer. Only use an alias with matching domain provenance.
+        if intent_class == "financial_integrity" and registry_key not in ISSUER_DOCUMENT_INDEXES:
+            from backend.services.research.issuer_identity import resolve_issuer
+            issuer = resolve_issuer(re.sub(r"\s*\([^)]*\)\s*$", "", target).strip())
+            if issuer.get("status") == "RESOLVED_WITH_PROVENANCE":
+                aliases = {re.sub(r"[^a-z0-9]", "", alias.lower()) for alias in issuer.get("aliases", [])}
+                verified = {key for key in aliases if key in ISSUER_DOCUMENT_INDEXES
+                            and VERIFIED_CORPORATE_DOMAINS.get(key, set()).intersection(issuer.get("official_domains", []))}
+                if len(verified) == 1:
+                    registry_key = verified.pop()
         known_domains = sorted(VERIFIED_CORPORATE_DOMAINS.get(registry_key, set()))
         issuer_scope = f" site:{known_domains[0]}" if len(known_domains) == 1 else ""
         cve_match = re.search(r'\b(CVE-\d{4}-\d{4,7})\b', claim, re.I)
@@ -646,7 +657,8 @@ class SourcePlanningEngine:
                     actions.insert(0, self._action(1, "news", "search", f'"{target}" {term}',
                         "brand_abuse_reporting", "SYNDICATED_SUMMARY", 0,
                         "Discover attributable abuse reporting rather than generic stock or product headlines."))
-            elif objective_request and requested:
+            elif requested and (objective_request or claim.casefold() ==
+                                f"{target} consumer complaints and product safety notices".casefold()):
                 # An imperative research task is not a proposition to search
                 # verbatim. Spend existing slots on its explicit incident
                 # types, as observed in the successful bounded source probe.
@@ -697,13 +709,25 @@ class SourcePlanningEngine:
 
         # Complement uncertain general search with original publisher feeds.
         # This registry routes by resolved issuer identity, not benchmark input.
+        # A recency filter is not a new subject. Preserve it for qualification,
+        # but use the underlying subject to look up validated discovery feeds.
+        topic = agent.lower() in {"trending", "trending_agent"}
+        subject = re.sub(r"\s+(?:past|last)\s+(?:\d+|one|two|three|four|five|six|seven)\s+(?:hours?|days?)\s*$",
+                         "", claim, flags=re.I).strip()
+        if topic and "rss" in allowed and re.fullmatch(
+                r"(?:what(?:'s| is) )?(?:trending|latest news|top stories) in india[?]?", subject, re.I):
+            for key in ("indianexpress", "thehindu"):
+                actions.insert(0, self._action(1, "rss", "read", PUBLISHER_FEEDS[key],
+                    "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
+                    "Find regional coverage. Check the date and read each original article separately."))
+        feed_subject = entity_only or (topic and subject.casefold() == target.strip().casefold())
         feed = PUBLISHER_FEEDS.get(registry_key)
-        if feed and entity_only and "rss" in allowed and agent.lower() not in {"brandshield", "brandshield_agent", "personal", "personal_watch", "personal_watch_agent"}:
+        if feed and feed_subject and "rss" in allowed and agent.lower() not in {"brandshield", "brandshield_agent", "personal", "personal_watch", "personal_watch_agent"}:
             actions.insert(0, self._action(
                 1, "rss", "read", feed, "publisher_announcements", "SYNDICATED_SUMMARY", 0,
                 "Discover dated original publisher articles; acquire linked bodies separately.", True))
         topic_feed = TOPIC_FEEDS.get(registry_key)
-        if topic_feed and entity_only and "rss" in allowed:
+        if topic_feed and feed_subject and "rss" in allowed:
             actions.insert(0, self._action(1, "rss", "read", topic_feed,
                 "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
                 "Discover dated specialist reporting; qualify topic and acquire original bodies separately."))

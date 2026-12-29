@@ -51,12 +51,8 @@ DEFAULT_RECENCY_HALF_LIFE_HOURS = float(os.getenv("AEGIS_RECENCY_HALF_LIFE_HOURS
 MAX_FUTURE_SKEW_TOLERANCE_HOURS = 1.0
 
 
-def requested_trending_window(text):
-    """Explicit last/past hours/days only; bounded to a week, otherwise 48h.
-
-    This selects the caller's research scope, never repairs missing dates or
-    changes the publication/update/rediscovery provenance rules.
-    """
+def explicit_trending_window(text) -> Optional[float]:
+    """Return explicit caller-requested hour window (1..168h) or None if unspecified."""
     numbers = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
     matches = re.findall(r"\b(?:last|past)\s+(\d+|one|two|three|four|five|six|seven)\s+(hours?|days?)\b", text or "", re.I)
     windows = set()
@@ -65,7 +61,17 @@ def requested_trending_window(text):
         hours = count * (24 if unit.lower().startswith("day") else 1)
         if 1 <= hours <= 168:
             windows.add(hours)
-    return float(next(iter(windows))) if len(windows) == 1 else 48.0
+    return float(next(iter(windows))) if len(windows) == 1 else None
+
+
+def requested_trending_window(text):
+    """Explicit last/past hours/days only; bounded to a week, otherwise 48h.
+
+    This selects the caller's research scope, never repairs missing dates or
+    changes the publication/update/rediscovery provenance rules.
+    """
+    explicit = explicit_trending_window(text)
+    return explicit if explicit is not None else 48.0
 
 
 @dataclass
@@ -359,7 +365,8 @@ class TemporalGuard:
         Returns:
             TemporalAssessment with eligibility boolean, structured reasons, and telemetry.
         """
-        win_hrs = window_hours if window_hours is not None else self.default_window_hours
+        win_hrs = float(window_hours) if window_hours is not None else self.default_window_hours
+        unbounded = win_hrs <= 0.0
         ref_dt = reference_time or datetime.now(timezone.utc)
         if ref_dt.tzinfo is None:
             ref_dt = ref_dt.replace(tzinfo=timezone.utc)
@@ -385,6 +392,20 @@ class TemporalGuard:
 
         # Rule 1: Missing or unparseable publication timestamp
         if pub_dt is None:
+            if unbounded:
+                return TemporalAssessment(
+                    is_eligible=True,
+                    status="UNDATED",
+                    published_at_utc=None,
+                    updated_at_utc=upd_iso,
+                    discovered_at_utc=disc_iso,
+                    age_hours=None,
+                    recency_score=0.05,
+                    context_only=False,
+                    rejection_reason=None,
+                    rejection_stage=None,
+                    details={"window_hours": 0.0, "unbounded": True, "discovered_at": disc_iso},
+                )
             return TemporalAssessment(
                 is_eligible=False,
                 status="MISSING_TIMESTAMP",
@@ -422,6 +443,26 @@ class TemporalGuard:
 
         # Clamp minor negative skew (e.g. < 1 hr ahead due to host clock differences)
         effective_age_hours = max(0.0, age_hours)
+        if unbounded:
+            # Smooth recency score over multi-month horizon so newest always ranks first
+            smooth_rec = round(max(0.10, min(1.0, 0.10 + 0.90 * math.exp(-effective_age_hours / 336.0))), 4)
+            status = (
+                "FRESH" if effective_age_hours <= 48.0
+                else "DATED_RECENT" if effective_age_hours <= 720.0
+                else "DATED_HISTORICAL"
+            )
+            return TemporalAssessment(
+                is_eligible=True,
+                status=status,
+                published_at_utc=pub_iso,
+                updated_at_utc=upd_iso,
+                discovered_at_utc=disc_iso,
+                age_hours=effective_age_hours,
+                recency_score=smooth_rec,
+                context_only=False,
+                rejection_reason=None,
+                details={"window_hours": 0.0, "unbounded": True},
+            )
         rec_score = self.compute_recency_score(effective_age_hours)
 
         # Rule 3: Syndicated old story with fresh mirror timestamp

@@ -115,7 +115,11 @@ class NewswireAdapter(PlatformAdapter):
         "bbc_business": "https://feeds.bbci.co.uk/news/business/rss.xml",
         "bbc_technology": "https://feeds.bbci.co.uk/news/technology/rss.xml",
     }
-    FEED_SECTIONS = {'bbc_world': 'world', 'bbc_business': 'business', 'bbc_technology': 'technology'}
+    FEED_SECTIONS = {
+        'bbc_world': 'world',
+        'bbc_business': 'business',
+        'bbc_technology': 'technology',
+    }
     CATEGORY_QUERIES = {
         'world': {'world', 'world news', 'international news'},
         'business': {'business', 'business news', 'finance', 'finance news'},
@@ -151,6 +155,7 @@ class NewswireAdapter(PlatformAdapter):
         feeds = sorted(self.OFFICIAL_FEEDS.items(),
                        key=lambda row: self.FEED_SECTIONS.get(row[0]) != section if section else False)
 
+        total_feed_entries = 0
         for wire_name, feed_url in feeds[:self.MAX_FEEDS_PER_DISCOVER]:
             if len(candidates) >= limit:
                 break
@@ -162,6 +167,7 @@ class NewswireAdapter(PlatformAdapter):
                         feed_url,
                         limit=20,
                     )
+                    total_feed_entries += len(frags)
                     for f in frags:
                         identity = (f.url or '').split('#', 1)[0]
                         if not identity or identity in seen:
@@ -202,7 +208,70 @@ class NewswireAdapter(PlatformAdapter):
             except Exception as exc:
                 logger.debug(f"[NewswireAdapter] Discovery error for {wire_name}: {type(exc).__name__}")
 
+        # Direct static feeds preserve the 3-feed BBC bound; only fall back to
+        # paced host-validated wire RSS search when all direct feeds returned 0
+        # entries or AEGIS_WIRE_RSS_SEARCH_FALLBACK is explicitly enabled.
+        import os
+        wire_search_enabled = os.getenv("AEGIS_WIRE_RSS_SEARCH_FALLBACK", "").strip().lower() in {"1", "true", "yes"}
+        if len(candidates) < limit and meaningful and not section and (total_feed_entries == 0 or wire_search_enabled):
+            candidates.extend(self._discover_wire_rss_search(query, meaningful, seen, limit=limit - len(candidates)))
+
         return candidates
+
+    def _discover_wire_rss_search(self, query: str, meaningful: set[str], seen: set[str], limit: int = 3) -> List[CandidateSource]:
+        import feedparser
+        site_filter = "(site:reuters.com OR site:apnews.com OR site:bbc.com OR site:thehindu.com OR site:indianexpress.com)"
+        url = (
+            "https://news.google.com/rss/search?q="
+            + urllib.parse.quote_plus(f"{site_filter} {query.strip()}")
+            + "&hl=en-US&gl=US&ceid=US:en"
+        )
+        results: List[CandidateSource] = []
+        allowed_hosts = {d for d in self.NEWSWIRE_DOMAINS if d not in {"google.com", "news.google.com", "bing.com"}}
+        try:
+            resp = fetch_public_http(url, timeout=4.0, max_bytes=500_000)
+            if resp.status_code != 200:
+                return []
+            feed = feedparser.parse(resp.body)
+            for entry in feed.get("entries", []):
+                src = entry.get("source") or {}
+                src_href = str(src.get("href") or "") if isinstance(src, dict) else ""
+                src_host = (urllib.parse.urlsplit(src_href).hostname or "").lower().rstrip(".")
+                if not src_host or not any(src_host == d or src_host.endswith("." + d) for d in allowed_hosts):
+                    continue
+                link = str(entry.get("link") or "").strip()
+                title = str(entry.get("title") or "").strip()
+                if not link or not title or link in seen:
+                    continue
+                words = set(re.findall(r"\w+", title.casefold()))
+                if not (meaningful <= words):
+                    continue
+                seen.add(link)
+                pub_name = str(src.get("title") or src_host) if isinstance(src, dict) else src_host
+                results.append(
+                    CandidateSource(
+                        url=link,
+                        platform="news",
+                        title=title,
+                        snippet=title,
+                        search_engine="wire_rss_index",
+                        metadata={
+                            "wire": pub_name,
+                            "publisher_source_url": src_href,
+                            "discovery_match_basis": "HOST_VALIDATED_WIRE_RSS",
+                            "discovery_only": True,
+                            "linked_article_retrieved": False,
+                            "publication_time_basis": "INDEXED_WIRE_RSS_DECLARATION",
+                            "published": str(entry.get("published") or ""),
+                            "author": pub_name,
+                        },
+                    )
+                )
+                if len(results) >= limit:
+                    break
+        except Exception as exc:
+            logger.debug("[NewswireAdapter] Wire RSS index fallback error: %s", type(exc).__name__)
+        return results
 
     def acquire(self, candidate: CandidateSource, request: RetrievalRequest) -> FetchedDocument:
         target_url = candidate.canonical_url or candidate.url

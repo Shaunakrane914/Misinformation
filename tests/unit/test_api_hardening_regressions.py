@@ -184,6 +184,7 @@ def test_personal_scan_does_not_block_event_loop(monkeypatch):
 
 @pytest.mark.parametrize("agent_name", ["brandshield", "personal"])
 def test_parallel_scans_are_bounded_and_cannot_share_session_state(monkeypatch, agent_name):
+    monkeypatch.setitem(agents._scan_locks, agent_name, agents._BoundedScanAdmission(1))
     started = threading.Event()
     release = threading.Event()
     calls = []

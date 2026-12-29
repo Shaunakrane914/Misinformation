@@ -102,7 +102,7 @@ class FactCheckAdapter(PlatformAdapter):
                             cr = claim_reviews[0]
                             pub = cr.get("publisher", {}).get("name", "FactCheck")
                             site_url = cr.get("url", "")
-                            rating = cr.get("textualRating", "")
+                            rating = cr.get("textualRating") or cr.get("textRating") or ""
                             title = f"[{pub} - {rating}] {text[:80]}"
                             candidates.append(
                                 CandidateSource(
@@ -135,15 +135,24 @@ class FactCheckAdapter(PlatformAdapter):
 
         return candidates
 
+    def discover_rss(self, query: str, limit: int = 5) -> List[CandidateSource]:
+        """Zero-auth accredited fact-check publisher RSS discovery (not ClaimReview API)."""
+        return self._discover_feed_fallback((query or "").strip(), limit=limit)
+
     def _discover_feed_fallback(self, clean_q: str, limit: int = 5) -> List[CandidateSource]:
-        """Zero-auth public news and accredited fact-checking RSS fallback discovery."""
+        """Zero-auth accredited fact-checking RSS discovery with host & relevance gates."""
         import feedparser
+        import math
         results: List[CandidateSource] = []
         seen = set()
+        raw_tokens = [t for t in re.findall(r"[^\W_]+", clean_q.casefold()) if len(t) >= 3]
+        stopwords = {"the", "and", "for", "that", "this", "with", "from", "are", "was", "were", "has", "have", "about", "into", "new", "announced"}
+        tokens = list(dict.fromkeys(t for t in raw_tokens if t not in stopwords)) or raw_tokens
+        min_matches = len(tokens) if len(tokens) <= 2 else max(2, math.ceil(len(tokens) * 0.5))
+        allowed_hosts = tuple(self.FACT_CHECK_DOMAINS.keys())
 
         queries = [
-            f"{clean_q} fact check",
-            f"{clean_q} site:snopes.com OR site:politifact.com OR site:factcheck.org OR site:boomlive.in OR site:altnews.in",
+            f"{clean_q} (site:snopes.com OR site:politifact.com OR site:factcheck.org OR site:boomlive.in OR site:altnews.in OR site:fullfact.org)",
         ]
         for q_text in queries:
             if len(results) >= limit:
@@ -155,13 +164,20 @@ class FactCheckAdapter(PlatformAdapter):
                     raw_body = getattr(resp, "body", b"")
                     feed = feedparser.parse(raw_body)
                     for entry in feed.get("entries", []):
+                        src = entry.get("source") or {}
+                        src_href = str(src.get("href") or "") if isinstance(src, dict) else ""
+                        src_host = (urllib.parse.urlsplit(src_href).hostname or "").lower().rstrip(".")
+                        if not src_host or not any(src_host == d or src_host.endswith("." + d) for d in allowed_hosts):
+                            continue
                         link = entry.get("link", "")
                         title = entry.get("title", "")
-                        if not link or link in seen:
+                        if not link or not title or link in seen:
+                            continue
+                        title_lc = title.casefold()
+                        if tokens and sum(1 for t in tokens if t in title_lc) < min_matches:
                             continue
                         seen.add(link)
-                        src = entry.get("source") or {}
-                        pub = src.get("title", "Fact Check News Wire") if isinstance(src, dict) else "Fact Check"
+                        pub = src.get("title", src_host) if isinstance(src, dict) else src_host
                         pub_date = entry.get("published", "")
                         results.append(
                             CandidateSource(
@@ -173,10 +189,14 @@ class FactCheckAdapter(PlatformAdapter):
                                 search_rank=len(results) + 1,
                                 metadata={
                                     "publisher": pub,
+                                    "publisher_source_url": src_href,
                                     "published_at": pub_date,
                                     "is_fact_check": True,
                                     "attributed_assessment": True,
+                                    "textual_rating": None,
+                                    "discovery_basis": "ACCREDITED_FACTCHECK_RSS_NOT_CLAIMREVIEW_API",
                                     "discovery_only": True,
+                                    "linked_article_retrieved": False,
                                     "discovery_published_at": pub_date,
                                     "discovery_author": pub,
                                 },

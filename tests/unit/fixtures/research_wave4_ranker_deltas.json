@@ -1,0 +1,41 @@
+{
+  "review": "Wave 4 CandidateRanker unification with relevance_gate + pool BM25 + permutation-invariant diversity attenuation (P@1 0.4327->0.5288, BrandP@1 0.3846->0.6538) and ReplayLedger excerpt_start/excerpt_end preservation. All candidate_ids, candidate_hashes, ranked_ids, rejected_ids, query_statuses, finding_ids, and lineage_metrics are unchanged. Historical fixtures preserved.",
+  "reviewed_at": "2026-12-25",
+  "scenarios": {
+    "adaptive_saturation": {
+      "corpus_sha256": "528c992c74c2fdc8db98291e3ce32398294b2a681d12d24ab1c69ffed13cf64b",
+      "dossier_sha256": "323bfb13c8f932336aecff2ced1eec372c4410e0cb0fa55d2b56439fcf9a9a32",
+      "result_sha256": "9d3be94c6600bc43a96bf33c41eebf703c86488a9de690b381a7c0000b4e258d"
+    },
+    "adversarial": {
+      "corpus_sha256": "50de32ce4204f2909a1ee3db3d2b208d6eec66f1a71e7cff650a5f9bb8dbab84",
+      "dossier_sha256": "8139c67172049c6fb534eca2733f9550d9c679ccbc7c99e607aaa35f044b60fa",
+      "result_sha256": "1ac5de06516ba8867f67156a4901f5b0b2776177e602479a031fd0cff05bb86c"
+    },
+    "conflicting": {
+      "corpus_sha256": "01b4c76bb3f4fc5231c5ea79c9659d1146faeb4a9da89c1c5a2495d84b48a324",
+      "dossier_sha256": "44edec87c51315c155ba8fc78031c4b952d0a311466e365a6f77948b1b2c075f",
+      "result_sha256": "0449847dcf2378371eb7fbca01b66dce46517614c2d1216f825a4fe45dd91dbe"
+    },
+    "malformed_metadata": {
+      "corpus_sha256": "73cd16d55d7bbc9e8fffa4d42f8d3f1cdb58bbfe02abbb8019a170c5ed2d5abc",
+      "dossier_sha256": "92d0586192a03cf74156921b8a59aa66dd69c76768e82750f5e8c79d91c190a5",
+      "result_sha256": "eed367f278f250a29447f1f8d6014a2e52ede23f8a10f3d210475eed372939b1"
+    },
+    "missing_primary": {
+      "corpus_sha256": "69850845b6375ec728211287a980426e59e1e5a9eb5efb3a8fc5d5411b6a6c39",
+      "dossier_sha256": "04df2b0044ab2cebe2d665f0fe58f78557b67c75780c4061ded621ae878fc1c9",
+      "result_sha256": "b60329593b7ce521f77dd2c90b3b6c20d9829d41ec7c099494fb2ab34ba513c4"
+    },
+    "relevant": {
+      "corpus_sha256": "59f4c771eea916a109e771a088641eae851d2c09d6e9a01b9342d8268a797664",
+      "dossier_sha256": "d94f1ac2d7f62ac70f925bf7d6231c4cdccc92e06674724b125863f78aafd56f",
+      "result_sha256": "d76f7983bb51b3124ecb505ebb9d2d6ff9946fac312a7fa26209f71f0a16d01b"
+    },
+    "syndicated": {
+      "corpus_sha256": "a502e56c528464696ad31305fbe34962532a86e4f7c4e9c1ab2d4f8c64128cfc",
+      "dossier_sha256": "bbf7a62fd2e61accb8a9b04552454eaf8cfc8455bbd3d7488a06d2ce8c3e3952",
+      "result_sha256": "0fd8d4fb24027862500d2e76d519c1a657744097db5dd12cbd3efffe8dcb6ef2"
+    }
+  }
+}

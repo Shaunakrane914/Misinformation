@@ -6,10 +6,9 @@ and deterministic investigation replay.
 """
 
 import logging
-from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from backend.api.security import require_response_operator
 from backend.services.research.replay_ledger import replay_ledger
 
 logger = logging.getLogger(__name__)
@@ -18,8 +17,11 @@ router = APIRouter(prefix="/api/research/replay", tags=["Research Provenance & R
 alias_router = APIRouter(prefix="/api/replay", tags=["Research Provenance & Replay (Alias)"])
 
 
-@router.get("/dossiers", summary="List Recent Research Dossiers")
-def list_recent_dossiers(limit: int = Query(15, ge=1, le=50)):
+@router.get("/dossiers", summary="List Recent Research Dossiers (Operator Only)")
+def list_recent_dossiers(
+    limit: int = Query(15, ge=1, le=50),
+    _operator: None = Depends(require_response_operator),
+):
     """List recently completed investigations with immutable session IDs."""
     try:
         dossiers = replay_ledger.list_recent_dossiers(limit=limit)
@@ -29,8 +31,8 @@ def list_recent_dossiers(limit: int = Query(15, ge=1, le=50)):
             "dossiers": dossiers,
         }
     except Exception as e:
-        logger.error(f"[API] Failed listing dossiers: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] Failed listing dossiers: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to list research dossiers")
 
 
 @router.get("/dossiers/{session_id}", summary="Get Full Research Dossier")
@@ -47,23 +49,30 @@ def get_research_dossier(session_id: str):
 
 
 @router.post("/reexecute/{session_id}", summary="Replay Investigation Trace")
-@router.get("/reexecute/{session_id}", summary="Replay Investigation Trace (GET)", include_in_schema=False)
+@router.get("/reexecute/{session_id}", summary="Replay Investigation Trace (Read-Only GET)", include_in_schema=False)
 def replay_investigation(
+    request: Request,
     session_id: str,
-    mode: str = Query("trace_playback", description="Replay mode: 'trace_playback' or 'refetch_verification'")
+    mode: str = Query("trace_playback", description="Replay mode: 'trace_playback' or 'refetch_verification'"),
 ):
     """
     Reruns the playback of an investigation.
     'trace_playback' verifies structural and hash integrity from the ledger.
-    'refetch_verification' re-fetches source URLs live to check for content drift.
+    'refetch_verification' re-fetches source URLs live to check for content drift (POST only).
     """
+    if request.method.upper() == "GET" and mode == "refetch_verification":
+        raise HTTPException(
+            status_code=405,
+            detail="Live refetch_verification is not allowed on GET; use POST.",
+            headers={"Allow": "POST"},
+        )
     clean_id = session_id.strip()
     replay_res = replay_ledger.replay_investigation(clean_id, mode=mode)
     if replay_res.get("status") == "error":
         raise HTTPException(status_code=404, detail=replay_res.get("error"))
     return replay_res
 
+
 alias_router.add_api_route("/dossiers", list_recent_dossiers, methods=["GET"], include_in_schema=False)
 alias_router.add_api_route("/dossiers/{session_id}", get_research_dossier, methods=["GET"], include_in_schema=False)
 alias_router.add_api_route("/reexecute/{session_id}", replay_investigation, methods=["POST", "GET"], include_in_schema=False)
-

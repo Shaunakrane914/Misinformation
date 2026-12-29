@@ -77,6 +77,7 @@ _IMPERATIVE_START = re.compile(
     r"remember|stream|listen|view|browse|choose|select|book|apply|register|enter|win|claim|upgrade|compare)\b", re.I)
 # Footnote/asterisk-led disclaimers ("¹When used in ...", "* Disclaimer: ...").
 _FOOTNOTE_START = re.compile(r"^\s*(?:[¹²³⁰-⁹*†‡§]|\(?\d{1,2}\s*[.)]\s|\([a-z]\)\s)")
+_ENDS_WITH_PERIOD = re.compile(r"(?<![.…])\.[\"”’)\]]*$")
 
 _MODALS = frozenset("will would can could may might must shall should cannot".split())
 _AUXILIARIES = frozenset("is are was were has have had does did".split())
@@ -230,8 +231,15 @@ def _is_adverb(token):
 
 
 def _all_caps(words):
-    letters = [c for w in words for c in w.surface if c.isalpha()]
-    return len(letters) >= 12 and sum(c.isupper() for c in letters) / len(letters) > 0.7
+    alpha = 0
+    upper = 0
+    for w in words:
+        for c in w.surface:
+            if c.isalpha():
+                alpha += 1
+                if c.isupper():
+                    upper += 1
+    return alpha >= 12 and (upper / alpha) > 0.7
 
 
 def _subject_before(tokens, index, allow_number=False):
@@ -326,7 +334,7 @@ def _sentence_predicate(sentence):
     # A finished declarative sentence ends with a period. Questions, exclamations,
     # lead-ins ("...:"), truncated snippets ("..."/"…") and unpunctuated
     # headlines/captions/list rows are not propositions.
-    if not re.search(r"(?<![.…])\.[\"”’)\]]*$", text):
+    if not _ENDS_WITH_PERIOD.search(text):
         return None
     for index, token in enumerate(tokens):
         if not token.starts_lower:

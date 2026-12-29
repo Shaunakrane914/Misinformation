@@ -94,6 +94,7 @@ def test_source_independence_syndication_clustering():
 def test_source_role_attribution():
     service = AgentReachService()
     frags = [
+        EvidenceFragment(platform="Web", url="https://www.sec.gov/Archives/edgar/data/1318605/filing.htm", retrieval_method="agent_reach"),
         EvidenceFragment(platform="GitHub", url="https://github.com/project/repo", retrieval_method="github_api"),
         EvidenceFragment(platform="News", url="https://reuters.com/report", retrieval_method="agent_reach"),
         EvidenceFragment(platform="Reddit", url="https://reddit.com/r/stocks", retrieval_method="agent_reach"),
@@ -101,9 +102,11 @@ def test_source_role_attribution():
     ]
     service._assign_source_roles(frags)
     assert frags[0].raw_metadata["source_role"] == "PRIMARY"
-    assert frags[1].raw_metadata["source_role"] == "SECONDARY"
-    assert frags[2].raw_metadata["source_role"] == "COMMUNITY"
-    assert frags[3].raw_metadata["source_role"] == "SECONDARY"
+    # Wave 4 hardening: arbitrary user GitHub repos are COMMUNITY, not authoritative PRIMARY sources.
+    assert frags[1].raw_metadata["source_role"] == "COMMUNITY"
+    assert frags[2].raw_metadata["source_role"] == "SECONDARY"
+    assert frags[3].raw_metadata["source_role"] == "COMMUNITY"
+    assert frags[4].raw_metadata["source_role"] == "SECONDARY"
 
 
 def test_ssrf_protection_in_read():

@@ -12,7 +12,7 @@ import logging
 import hashlib
 import re
 import urllib.parse
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
 from backend.infrastructure.acquisition.network.http import (

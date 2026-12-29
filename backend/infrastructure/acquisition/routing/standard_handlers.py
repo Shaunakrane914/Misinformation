@@ -357,6 +357,7 @@ class StandardChannelHandlers:
             self.router._tag_fragments(fragments, "youtube", "youtube", RetrievalMode.DIRECT_API.value, "yt-dlp", None, False)
             telemetry.update(status="SUCCESS", backend="yt-dlp")
             return fragments
+        fragments: List[EvidenceFragment] = []
         try:
             result = self.router.executor.execute_youtube_search(query, limit=limit)
             self._record_transport(telemetry, result)
@@ -369,13 +370,53 @@ class StandardChannelHandlers:
             self.router._tag_fragments(fragments, "youtube", "youtube", RetrievalMode.DIRECT_API.value, "yt-dlp", None, False)
             for fragment in fragments:
                 fragment.content_depth = "VIDEO_METADATA"
+                fragment.raw_metadata.setdefault("is_direct_platform_url", True)
+                fragment.raw_metadata.setdefault("honest_disclosure", "YouTube video metadata via yt-dlp; transcript was not acquired.")
+                fragment.raw_metadata.setdefault("virality_measured", False)
             telemetry["status"] = "SUCCESS"
-            return fragments
         except Exception:
             fragments = self.router._fallback_youtube_scraper(query, limit, query_id, query_class, query_text)
             self.router._tag_fragments(fragments, "youtube", "youtube", RetrievalMode.LEGACY_SCRAPER_FALLBACK.value, "Legacy YouTube Scraper", "YT_DLP_UNAVAILABLE", False)
             self._fallback(telemetry, "Legacy YouTube Scraper", "YT_DLP_UNAVAILABLE", RetrievalMode.LEGACY_SCRAPER_FALLBACK.value, fragments)
-            return fragments
+
+        from backend.infrastructure.acquisition.routing.social_handlers import (
+            _parse_feed_ts,
+            fetch_google_news_social_index,
+            is_local_zero_auth_social_enabled,
+        )
+        if is_local_zero_auth_social_enabled():
+            high_vol = os.getenv("AEGIS_LOCAL_HIGH_VOLUME", "false").strip().lower() in {"1", "true", "yes"}
+            cap = 15 if high_vol else 5
+            bounded_limit = min(int(limit or cap), cap)
+            try:
+                dated_leads = fetch_google_news_social_index(
+                    "youtube", query, limit=bounded_limit,
+                    query_id=query_id, query_class=query_class, query_text=query_text,
+                    rss_reader=self.router.executor.execute_rss_read,
+                )
+            except Exception:
+                dated_leads = []
+            if dated_leads:
+                def _norm_yt_title(val: str) -> str:
+                    cleaned = re.sub(r"\s*-\s*youtube\s*$", "", str(val or ""), flags=re.I)
+                    return re.sub(r"[^a-z0-9]", "", cleaned.lower()[:80])
+
+                by_title = {_norm_yt_title(f.title): f for f in fragments}
+                merged: List[EvidenceFragment] = list(fragments)
+                for lead in dated_leads:
+                    key = _norm_yt_title(lead.title)
+                    if key in by_title:
+                        if not by_title[key].published and lead.published:
+                            by_title[key].published = lead.published
+                            by_title[key].raw_metadata["publication_time_basis"] = "MATCHED_GOOGLE_NEWS_RSS_TITLE"
+                    else:
+                        merged.append(lead)
+                        by_title[key] = lead
+                merged.sort(key=lambda f: (1 if f.published else 0, _parse_feed_ts(f.published)), reverse=True)
+                fragments = merged[:bounded_limit]
+                telemetry["status"] = "SUCCESS"
+                telemetry["backend"] = "yt-dlp+google-news-rss-social-index"
+        return fragments
 
     def _execute_v2ex(self, query, limit, query_id, query_class, query_text, telemetry, **_):
         operation = str(_.get("operation", "hot")).lower()

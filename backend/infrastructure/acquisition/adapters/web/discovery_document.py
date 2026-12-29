@@ -8,7 +8,8 @@ import hashlib
 import json
 import re
 from urllib.parse import urljoin, urlsplit, urlunsplit
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 
 def _tag(node):
@@ -94,7 +95,7 @@ def discovery_document(raw, endpoint, *, max_entries=100):
         return None
     try:
         root = ET.fromstring(raw)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return None
     kind = _tag(root)
     if kind not in {"rss", "feed", "rdf", "urlset", "sitemapindex"}:

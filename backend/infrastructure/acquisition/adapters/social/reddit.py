@@ -87,37 +87,39 @@ def fetch_arctic_shift_posts_batch(
     for i in range(0, len(to_fetch), chunk_size):
         chunk = to_fetch[i : i + chunk_size]
         url = f"{ARCTIC_SHIFT_BASE}/posts/ids?ids={','.join(chunk)}"
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-                "Accept": "application/json",
-            },
-        )
+        headers = {
+            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+            "Accept": "application/json",
+        }
         data = None
         transport = None
         for attempt in range(2):
             try:
-                request_started = time.perf_counter()
-                with urllib.request.urlopen(req, timeout=remaining_timeout(3.0)) as resp:
-                    raw_body = resp.read()
-                    data = json.loads(raw_body.decode("utf-8"))
-                    transport = {
-                        "network_observed_this_attempt": True,
-                        "endpoint": url,
-                        "http_status": getattr(resp, "status", None),
-                        "content_type": resp.headers.get("Content-Type") if getattr(resp, "headers", None) else None,
-                        "raw_body_bytes": len(raw_body),
-                        "network_latency_ms": int((time.perf_counter() - request_started) * 1000),
-                        "cache_status": "CACHE_MISS",
-                        "rate_limit_remaining": resp.headers.get("X-Ratelimit-Remaining") if getattr(resp, "headers", None) else None,
-                    }
-                    break
-            except urllib.error.HTTPError as e:
-                if e.code in (422, 429, 503) and attempt == 0:
+                response = fetch_public_http(
+                    url,
+                    headers=headers,
+                    timeout=remaining_timeout(3.0),
+                    max_bytes=1_000_000,
+                    max_attempts=1,
+                )
+                raw_body = decode_bounded_http_body(response)
+                data = json.loads(raw_body.decode("utf-8"))
+                transport = {
+                    "network_observed_this_attempt": True,
+                    "endpoint": response.endpoint,
+                    "http_status": response.status_code,
+                    "content_type": response.content_type,
+                    "raw_body_bytes": len(raw_body),
+                    "network_latency_ms": response.latency_ms,
+                    "cache_status": "CACHE_MISS",
+                    "rate_limit_remaining": response.headers.get("X-Ratelimit-Remaining") if response.headers else None,
+                }
+                break
+            except ProviderHTTPError as e:
+                if e.status_code in (422, 429, 503) and attempt == 0:
                     time.sleep(0.8)
                     continue
-                logger.debug(f"[RedditAdapter] Arctic Shift batch lookup HTTP {e.code}: {e}")
+                logger.debug(f"[RedditAdapter] Arctic Shift batch lookup HTTP {e.status_code}: {e}")
                 break
             except Exception as e:
                 logger.debug(f"[RedditAdapter] Arctic Shift batch lookup error: {e}")
@@ -183,37 +185,39 @@ def fetch_arctic_shift_search(
         params["query"] = query
 
     url = f"{ARCTIC_SHIFT_BASE}/posts/search?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-            "Accept": "application/json",
-        },
-    )
+    headers = {
+        "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+        "Accept": "application/json",
+    }
     try:
-        request_started = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=remaining_timeout(3.0)) as resp:
-            raw_body = resp.read()
-            data = json.loads(raw_body.decode("utf-8"))
-            posts = data.get("data", [])
-            frags = native_normalizer.normalize_arctic_shift_posts(
-                posts, query_id=query_id, query_class=query_class, query_text=query_text or query
-            )
-            if frags:
-                transport = {
-                    "network_observed_this_attempt": True,
-                    "endpoint": url,
-                    "http_status": getattr(resp, "status", None),
-                    "content_type": resp.headers.get("Content-Type") if getattr(resp, "headers", None) else None,
-                    "raw_body_bytes": len(raw_body),
-                    "network_latency_ms": int((time.perf_counter() - request_started) * 1000),
-                    "cache_status": "CACHE_MISS",
-                    "rate_limit_remaining": resp.headers.get("X-Ratelimit-Remaining") if getattr(resp, "headers", None) else None,
-                }
-                for fragment in frags:
-                    fragment.raw_metadata["transport"] = dict(transport)
-                set_c(cache_key, frags)
-                return frags
+        response = fetch_public_http(
+            url,
+            headers=headers,
+            timeout=remaining_timeout(3.0),
+            max_bytes=1_000_000,
+            max_attempts=1,
+        )
+        raw_body = decode_bounded_http_body(response)
+        data = json.loads(raw_body.decode("utf-8"))
+        posts = data.get("data", [])
+        frags = native_normalizer.normalize_arctic_shift_posts(
+            posts, query_id=query_id, query_class=query_class, query_text=query_text or query
+        )
+        if frags:
+            transport = {
+                "network_observed_this_attempt": True,
+                "endpoint": response.endpoint,
+                "http_status": response.status_code,
+                "content_type": response.content_type,
+                "raw_body_bytes": len(raw_body),
+                "network_latency_ms": response.latency_ms,
+                "cache_status": "CACHE_MISS",
+                "rate_limit_remaining": response.headers.get("X-Ratelimit-Remaining") if response.headers else None,
+            }
+            for fragment in frags:
+                fragment.raw_metadata["transport"] = dict(transport)
+            set_c(cache_key, frags)
+            return frags
     except Exception as e:
         logger.debug(f"[RedditAdapter] Arctic Shift search failed for params {params}: {e}")
     return []
@@ -437,25 +441,28 @@ class RedditAdapter(PlatformAdapter):
         if cached:
             return cached
 
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-                "Accept": "application/json",
-            },
-        )
+        headers = {
+            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+            "Accept": "application/json",
+        }
 
         for attempt in range(max_retries):
             try:
-                with urllib.request.urlopen(req, timeout=remaining_timeout(5.0)) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    social_cache.set(cache_key, data)
-                    return data
-            except urllib.error.HTTPError as e:
-                if e.code in (422, 429, 503) and attempt < max_retries - 1:
+                response = fetch_public_http(
+                    url,
+                    headers=headers,
+                    timeout=remaining_timeout(5.0),
+                    max_bytes=1_000_000,
+                    max_attempts=1,
+                )
+                data = json.loads(decode_bounded_http_body(response).decode("utf-8"))
+                social_cache.set(cache_key, data)
+                return data
+            except ProviderHTTPError as e:
+                if e.status_code in (422, 429, 503) and attempt < max_retries - 1:
                     time.sleep(0.6 * (attempt + 1))
                     continue
-                logger.debug(f"[RedditAdapter] Arctic Shift HTTP {e.code} for {endpoint}: {e}")
+                logger.debug(f"[RedditAdapter] Arctic Shift HTTP {e.status_code} for {endpoint}: {e}")
                 break
             except Exception as e:
                 logger.debug(f"[RedditAdapter] Arctic Shift error for {endpoint}: {e}")

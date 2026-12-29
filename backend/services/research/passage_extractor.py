@@ -30,6 +30,37 @@ DISCLOSURE_CONTEXT = ("forward-looking statements", "certain statements in this 
 NAVIGATION_MARKERS = ("toggle navigation", "switch to dark", "switch to light", "shop all",
                       "privacy policy", "contact us", "men women", "add to cart", "browse select")
 
+_TOPIC_IES_RE = re.compile(r"[^aeiou]ies$")
+_WORD_TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+_SIGNAL_MARKERS_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(SIGNAL_MARKERS)) + r")\b",
+    re.I,
+)
+_BARE_PREDICATE_RE = re.compile(
+    r"\b(?:is|are|was|were|has|have|had|will|can|could|may|must|did|does|do|said|says|wrote|writes|"
+    r"reported|reports|announced|announces|confirmed|confirms|denied|denies|warned|warns|seized|charged|"
+    r"arrested|filed|rose|fell|grew|increased|decreased|appointed|joined|tested|found|shows|offers|offered|"
+    r"sold|allows|contains|includes|limits|rated|received|ordered|launched|released|endorsed|claimed|claims)\b",
+    re.I,
+)
+_BARE_MEASUREMENT_RE = re.compile(
+    r"(?:[$€£₹]|\b(?:USD|INR|EUR|GBP)\b)\s*\d|\d+(?:\.\d+)?\s*(?:%|(?:percent|million|billion|crore)\b)",
+    re.I,
+)
+_PARAGRAPH_SPLIT_RE = re.compile(r"\n\s*\n")
+_NUMBERS_RE = re.compile(r"[\$₹€£]|\b\d+(?:\.\d+)?%|\b\d{4}\b|\bcrore\b|\bbillion\b|\bmillion\b")
+_TRENDING_LEAD_RE = re.compile(
+    r"\b(?:has|have)\s+(?:(?:just|now|recently|not)\s+){0,2}"
+    r"(?:begun|started|launched|opened|announced|released|introduced)\b"
+    r"|\b(?:is|are)\s+(?:now\s+)?(?:testing|launching|opening|deploying)\b"
+)
+_TRENDING_HIST_RE = re.compile(r"\b(?:historically|historical background|in the past)\b")
+_CAP_ENTITIES_RE = re.compile(r"\b[A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)*\b")
+_FACTS_RE = re.compile(
+    r"[\$₹€£]\s*[\d\.,]+(?:\s*(?:billion|million|crore|lakh))?|\b\d+(?:\.\d+)?%",
+    re.IGNORECASE,
+)
+
 
 def _topic_token_keys(text):
     """Conservative regular -ies plurals for topic matching, not identity joins.
@@ -37,8 +68,8 @@ def _topic_token_keys(text):
     Preserve source bytes and the existing token-overlap threshold. This is not
     synonym expansion, arbitrary stemming or support for a source's assertion.
     """
-    return {token[:-3] + "y" if re.search(r"[^aeiou]ies$", token) and len(token) > 4 else token
-            for token in re.findall(r"[a-z0-9]{3,}", text.casefold())}
+    return {token[:-3] + "y" if _TOPIC_IES_RE.search(token) and len(token) > 4 else token
+            for token in _WORD_TOKEN_RE.findall(text.casefold())}
 
 
 def _bare_label(text):
@@ -49,8 +80,8 @@ def _bare_label(text):
     """
     if len(text) > 160:
         return False
-    predicate = re.search(r"\b(?:is|are|was|were|has|have|had|will|can|could|may|must|did|does|do|said|says|wrote|writes|reported|reports|announced|announces|confirmed|confirms|denied|denies|warned|warns|seized|charged|arrested|filed|rose|fell|grew|increased|decreased|appointed|joined|tested|found|shows|offers|offered|sold|allows|contains|includes|limits|rated|received|ordered|launched|released|endorsed|claimed|claims)\b", text, re.I)
-    measurement = re.search(r"(?:[$€£₹]|\b(?:USD|INR|EUR|GBP)\b)\s*\d|\d+(?:\.\d+)?\s*(?:%|(?:percent|million|billion|crore)\b)", text, re.I)
+    predicate = _BARE_PREDICATE_RE.search(text)
+    measurement = _BARE_MEASUREMENT_RE.search(text)
     return not predicate and not measurement and not local_prose_predicate(text) and not has_finite_predicate(text)
 
 
@@ -71,7 +102,7 @@ def has_usable_passage(item) -> bool:
     return (paragraph_role(text) not in NON_EVENT_ROLES and len(text.strip()) >= 40 and not _bare_label(text)
             and sum(marker in lower for marker in NAVIGATION_MARKERS) < 2
             and bool(has_finite_predicate(text)
-                     or any(re.search(r"\b" + marker + r"\b", lower) for marker in SIGNAL_MARKERS)
+                     or _SIGNAL_MARKERS_RE.search(lower)
                      or local_prose_predicate(text)))
 
 
@@ -196,7 +227,7 @@ class PassageExtractor:
 
             # A following sentence can negate or qualify the first. Select
             # complete source paragraphs, never isolated affirmative sentences.
-            paragraphs = [p.strip() for p in re.split(r'\n\s*\n', raw_text) if len(p.strip()) >= 40]
+            paragraphs = [p.strip() for p in _PARAGRAPH_SPLIT_RE.split(raw_text) if len(p.strip()) >= 40]
             if domain == 'personal':
                 from backend.services.research.passage_records import address_paragraph_candidates
                 address_rows = address_paragraph_candidates(item, clean_target)
@@ -271,7 +302,7 @@ class PassageExtractor:
                 score += min(2.0, 0.5 * matched_signals)
 
                 # Numbers / currency / statistics presence
-                if re.search(r'[\$₹€£]|\b\d+(\.\d+)?%|\b\d{4}\b|\bcrore\b|\bbillion\b|\bmillion\b', p_lower):
+                if _NUMBERS_RE.search(p_lower):
                     score += 1.0
 
                 # Quotes presence
@@ -290,14 +321,9 @@ class PassageExtractor:
                     # keyword/number-heavy historical comparison. This ranks
                     # exact source text; it does not infer an event timestamp,
                     # remove qualifications or verify a publisher's assertions.
-                    if idx < 3 and re.search(
-                        r"\b(?:has|have)\s+(?:(?:just|now|recently|not)\s+){0,2}"
-                        r"(?:begun|started|launched|opened|announced|released|introduced)\b"
-                        r"|\b(?:is|are)\s+(?:now\s+)?(?:testing|launching|opening|deploying)\b",
-                        p_lower,
-                    ):
+                    if idx < 3 and _TRENDING_LEAD_RE.search(p_lower):
                         score += 2.0
-                    if re.search(r"\b(?:historically|historical background|in the past)\b", p_lower):
+                    if _TRENDING_HIST_RE.search(p_lower):
                         score -= 2.0
                     from backend.services.research.trend_context import event_priority
                     score += event_priority(p, idx)
@@ -384,14 +410,14 @@ class PassageExtractor:
             # Extract named entities & factual numbers
             entities = set()
             # Find capitalized entity sequences
-            cap_entities = re.findall(r'\b[A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)*\b', clean_excerpt)
+            cap_entities = _CAP_ENTITIES_RE.findall(clean_excerpt)
             for ce in cap_entities:
                 if len(ce) > 3 and ce.lower() not in clean_target and ce not in ("The", "This", "That", "According", "However"):
                     entities.add(ce)
             item.entities = list(entities)[:5]
 
             # Extract numerical figures as topics
-            facts = re.findall(r'[\$₹€£]\s*[\d\.,]+(?:\s*(?:billion|million|crore|lakh))?|\b\d+(?:\.\d+)?%', clean_excerpt, flags=re.IGNORECASE)
+            facts = _FACTS_RE.findall(clean_excerpt)
             item.topics = list(set(facts))[:4]
 
         return items

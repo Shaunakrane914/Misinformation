@@ -73,14 +73,18 @@ class SubstackAdapter(PlatformAdapter):
             if not validate_url_safe(api_url)[0]:
                 continue
             try:
-                resp = fetch_public_http(api_url, headers=DEFAULT_SUBSTACK_HEADERS, timeout=4.0)
+                resp = fetch_public_http(api_url, headers=DEFAULT_SUBSTACK_HEADERS, timeout=4.0, max_bytes=500_000)
                 if resp.status_code != 200:
                     continue
-                posts = json.loads(resp.body.decode("utf-8", errors="replace"))
+                payload = json.loads(resp.body.decode("utf-8", errors="replace"))
+                # Substack /api/v1/posts changed from a JSON list to {"posts": [...], "nextCursor": ...}.
+                posts = payload.get("posts", []) if isinstance(payload, dict) else payload
                 if not isinstance(posts, list):
                     continue
 
                 for p in posts:
+                    if not isinstance(p, dict):
+                        continue
                     title = p.get("title", "")
                     subtitle = p.get("subtitle", "")
                     post_url = p.get("canonical_url") or f"https://{pub}.substack.com/p/{p.get('slug', '')}"
@@ -110,7 +114,62 @@ class SubstackAdapter(PlatformAdapter):
             except Exception as exc:
                 logger.debug("[SubstackAdapter] Discovery notice for pub %s: %s", pub, type(exc).__name__)
 
+        if len(candidates) < limit:
+            candidates.extend(self._discover_rss_fallback(query, limit=limit - len(candidates)))
+
         return candidates
+
+    def _discover_rss_fallback(self, query: str, limit: int = 3) -> List[CandidateSource]:
+        """Search indexed substack.com articles via paced Google News RSS."""
+        import feedparser
+        tokens = [t for t in re.findall(r"[^\W_]+", query.casefold()) if len(t) >= 2]
+        if not tokens or limit <= 0:
+            return []
+        url = (
+            "https://news.google.com/rss/search?q="
+            + urllib.parse.quote_plus(f"site:substack.com {query.strip()}")
+            + "&hl=en-US&gl=US&ceid=US:en"
+        )
+        results: List[CandidateSource] = []
+        try:
+            resp = fetch_public_http(url, headers=DEFAULT_SUBSTACK_HEADERS, timeout=4.0, max_bytes=500_000)
+            if resp.status_code != 200:
+                return []
+            feed = feedparser.parse(resp.body)
+            for entry in feed.get("entries", []):
+                src_href = str((entry.get("source") or {}).get("href") or "")
+                src_host = (urllib.parse.urlsplit(src_href).hostname or "").lower()
+                if not (src_host == "substack.com" or src_host.endswith(".substack.com")):
+                    continue
+                title = str(entry.get("title") or "").strip()
+                link = str(entry.get("link") or "").strip()
+                if not title or not link:
+                    continue
+                if not all(tok in title.casefold() for tok in tokens[:4]):
+                    continue
+                results.append(
+                    CandidateSource(
+                        url=link,
+                        canonical_url=link,
+                        platform="substack",
+                        title=title,
+                        snippet=title,
+                        metadata={
+                            "discovery_only": True,
+                            "linked_article_retrieved": False,
+                            "discovery_basis": "INDEXED_SUBSTACK_RSS",
+                            "published": str(entry.get("published") or ""),
+                            "publication_time_basis": "PUBLISHER_FEED_DECLARATION",
+                            "primary_source": False,
+                            "official_source": False,
+                        },
+                    )
+                )
+                if len(results) >= limit:
+                    break
+        except Exception as exc:
+            logger.debug("[SubstackAdapter] RSS fallback notice: %s", type(exc).__name__)
+        return results
 
     def acquire(self, candidate: CandidateSource, request: RetrievalRequest) -> FetchedDocument:
         """Fetch and extract clean long-form newsletter article body."""

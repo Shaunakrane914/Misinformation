@@ -11,11 +11,14 @@ Integrates:
 
 from __future__ import annotations
 
+import html
 import logging
+import math
 import os
 import re
 import urllib.parse
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from email.utils import parsedate_to_datetime
+from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
 from backend.services.agent_reach.channels import EvidenceFragment, RetrievalMode
 from backend.services.agent_reach.native.source_discovery import (
@@ -34,6 +37,150 @@ if TYPE_CHECKING:
     from backend.infrastructure.acquisition.routing.router import NativeRouter
 
 logger = logging.getLogger(__name__)
+
+_SOCIAL_INDEX_SPECS: Dict[str, Dict[str, Any]] = {
+    "reddit": {
+        "site_expr": "site:reddit.com",
+        "allowed_hosts": ("reddit.com", "old.reddit.com", "redd.it"),
+        "source_role": "COMMUNITY",
+        "default_name": "Reddit",
+    },
+    "twitter": {
+        "site_expr": "(site:x.com OR site:twitter.com)",
+        "allowed_hosts": ("x.com", "twitter.com", "mobile.twitter.com"),
+        "source_role": "COMMUNITY",
+        "default_name": "X",
+    },
+    "youtube": {
+        "site_expr": "site:youtube.com",
+        "allowed_hosts": ("youtube.com", "youtu.be", "m.youtube.com"),
+        "source_role": "COMMENTARY",
+        "default_name": "YouTube",
+    },
+}
+
+
+def is_local_zero_auth_social_enabled() -> bool:
+    return os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
+
+
+def _parse_feed_ts(value: str) -> float:
+    if not value:
+        return 0.0
+    try:
+        dt = parsedate_to_datetime(value)
+        return dt.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+_QUERY_STOPWORDS = frozenset({
+    "the", "is", "are", "was", "were", "be", "been", "being", "in", "on", "at",
+    "of", "to", "for", "and", "or", "an", "has", "have", "had", "that", "this",
+    "with", "from", "by", "as", "it", "its", "not", "all", "will", "would",
+    "can", "could", "should", "since", "into", "about", "over", "after", "before",
+    "said", "says", "reported", "reportedly", "alleged", "allegedly",
+})
+
+
+def _prepare_social_query(raw_query: str) -> tuple[str, List[str]]:
+    """Strip exchange ticker/planner boilerplate suffixes and extract content tokens."""
+    cleaned = re.sub(r"\s*\([A-Z0-9._-]{1,18}\)\s*$", "", (raw_query or "").strip())
+    cleaned = re.sub(r"\s+\b(?:investor|hardware|community)\s+discussion\b\s*$", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\s+r/[A-Za-z0-9_]+\s*$", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    raw_tokens = [tok for tok in re.findall(r"[^\W_]+", cleaned.casefold()) if len(tok) >= 2]
+    content_tokens = list(dict.fromkeys(tok for tok in raw_tokens if tok not in _QUERY_STOPWORDS))
+    tokens = content_tokens or raw_tokens
+    if len(tokens) > 8:
+        search_terms = " ".join(tokens[:8])
+    else:
+        search_terms = cleaned
+    return search_terms, tokens
+
+
+def fetch_google_news_social_index(
+    platform: str,
+    query: str,
+    limit: int = 8,
+    query_id: str = "",
+    query_class: str = "",
+    query_text: str = "",
+    rss_reader: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> List[EvidenceFragment]:
+    """Fetch dated social/video feed leads from Google News RSS with strict host validation."""
+    spec = _SOCIAL_INDEX_SPECS.get(platform.lower().strip())
+    clean_query, query_tokens = _prepare_social_query(query)
+    if not spec or not clean_query or rss_reader is None:
+        return []
+    encoded = urllib.parse.quote_plus(f"{spec['site_expr']} {clean_query}")
+    url = f"https://news.google.com/rss/search?q={encoded}&hl=en-IN&gl=IN&ceid=IN:en"
+    result = rss_reader(url, limit=max(limit * 8, 50))
+    items = result.get("items") or []
+    transport = result.get("transport") or {}
+
+    allowed_hosts = spec["allowed_hosts"]
+    min_matches = len(query_tokens) if len(query_tokens) <= 4 else max(3, math.ceil(len(query_tokens) * 0.5))
+    seen_titles = set()
+    fragments: List[EvidenceFragment] = []
+    for entry in items:
+        source_url = str(entry.get("publisher_source_url") or entry.get("source_url") or "").strip()
+        try:
+            parsed = urllib.parse.urlsplit(source_url)
+            host = (parsed.hostname or "").lower().rstrip(".")
+        except ValueError:
+            continue
+        if parsed.scheme not in {"http", "https"} or not host:
+            continue
+        if not any(host == d or host.endswith(f".{d}") for d in allowed_hosts):
+            continue
+        title = html.unescape(str(entry.get("title") or "")).encode("utf-8", "replace").decode("utf-8").strip()
+        link = str(entry.get("link") or "").strip()
+        if not title or not link:
+            continue
+        raw_summary = re.sub(r"<[^>]+>", " ", html.unescape(str(entry.get("summary") or "")))
+        snippet = re.sub(r"\s+", " ", raw_summary).encode("utf-8", "replace").decode("utf-8").strip()[:280] or title
+        hay = f"{title} {snippet}".casefold()
+        if query_tokens and sum(1 for tok in query_tokens if tok in hay) < min_matches:
+            continue
+        norm_title = re.sub(r"[^a-z0-9]", "", title.lower()[:80])
+        if norm_title in seen_titles:
+            continue
+        seen_titles.add(norm_title)
+        published = str(entry.get("published") or "").strip()
+        source_name = str(entry.get("publisher_name") or entry.get("source_title") or spec["default_name"]).strip()
+        fragments.append(EvidenceFragment(
+            platform=platform,
+            title=title[:220],
+            content=f"{title}\n\n{snippet}" if snippet != title else title,
+            url=link,
+            author=source_name,
+            published=published,
+            snippet=snippet,
+            score=50.0,
+            retrieval_method="google_news_rss_social_index",
+            channel_name=platform,
+            content_depth="FEED_ENTRY_SUMMARY",
+            query_id=query_id,
+            query_class=query_class,
+            query_text=query_text or clean_query,
+            retrieval_mode=RetrievalMode.RSS_FEED.value,
+            native_backend_id="google-news-rss-social-index",
+            is_authenticated=False,
+            raw_metadata={
+                "source_tier": "TIER_3_AGGREGATE",
+                "source_role": spec["source_role"],
+                "publisher_source_url": source_url,
+                "indexed_platform_host": host,
+                "is_social_index_lead": True,
+                "is_direct_platform_url": False,
+                "virality_measured": False,
+                "honest_disclosure": "Indexed public feed lead via Google News RSS; full post/thread body was not acquired.",
+                "transport": dict(transport),
+            },
+        ))
+    fragments.sort(key=lambda f: _parse_feed_ts(f.published), reverse=True)
+    return fragments[:limit] if limit else fragments
 
 
 class SocialChannelHandlers:
@@ -97,6 +244,16 @@ class SocialChannelHandlers:
                 backend = fragments[0].native_backend_id if fragments else "reddit-rss"
                 self._mark_mirror_success(fragments, "reddit", backend, telemetry)
 
+        # 2b. Zero-auth local keyword mode: avoid dead sunset RSS (404/429), 500 Arctic Shift,
+        # Wikidata lookups, and Bing fallback wasting the shared discovery HTTP budget.
+        if not fragments and is_local_zero_auth_social_enabled():
+            local_frags = self._local_social_index("reddit", query, limit, query_id, query_class, query_text, telemetry)
+            if not local_frags:
+                telemetry.setdefault("status", "DEGRADED")
+                telemetry.setdefault("backend", "google-news-rss-social-index")
+                telemetry.setdefault("fallback_reason", "ZERO_AUTH_LOCAL_SOCIAL_EMPTY")
+            return local_frags
+
         # 3. Phase 6.8: Entity-to-Subreddit Community Resolution
         if not fragments:
             resolution = entity_social_resolver.resolve(query)
@@ -141,8 +298,15 @@ class SocialChannelHandlers:
                                     fragments.append(p)
                                 if len(fragments) >= (limit or 15):
                                     break
-                    except ProviderHTTPError:
-                        raise  # A denied/failed read must not activate an alternate reader.
+                    except ProviderHTTPError as e_http:
+                        if (
+                            is_local_zero_auth_social_enabled()
+                            and e_http.status_code not in {401, 403}
+                        ):
+                            telemetry["resolution_rss_http_status"] = e_http.status_code
+                            logger.debug(f"[SocialHandlers] Subreddit RSS degraded ({e_http.status_code}) for r/{sub_cand.subreddit}; continuing local fallback.")
+                        else:
+                            raise  # Access denials (401/403) and non-local runs must not activate an alternate reader.
                     except Exception as e_sub:
                         from backend.services.research.source_registry import SourcePermissionError
                         if isinstance(e_sub, SourcePermissionError):
@@ -179,7 +343,13 @@ class SocialChannelHandlers:
         if fragments:
             return fragments[:limit] if limit else fragments
 
-        # 5. Strict Verified Web Index Fallback
+        # 5. Fast zero-auth local Google News RSS social index (strict host validation)
+        if is_local_zero_auth_social_enabled():
+            local_frags = self._local_social_index("reddit", query, limit, query_id, query_class, query_text, telemetry)
+            if local_frags:
+                return local_frags
+
+        # 6. Strict Verified Web Index Fallback
         return self._indexed_fallback("reddit", query, limit, query_id, query_class, query_text, telemetry)
 
     def _fetch_direct_reddit(self, source, limit, query_id, query_class, query_text):
@@ -264,6 +434,15 @@ class SocialChannelHandlers:
                     self._annotate([fragment], "direct_input", "profile", handle.group(1))
                     fragments = [fragment]
                     self._mark_mirror_success(fragments, "twitter", "fxtwitter", telemetry)
+
+        # 2b. Zero-auth local keyword mode: avoid slow Bing/FxTwitter timeout loops and fetch dated X leads.
+        if not fragments and is_local_zero_auth_social_enabled() and not source and not re.fullmatch(r"@[A-Za-z0-9_]{1,15}", query.strip()):
+            local_frags = self._local_social_index("twitter", query, limit, query_id, query_class, query_text, telemetry)
+            if not local_frags:
+                telemetry.setdefault("status", "DEGRADED")
+                telemetry.setdefault("backend", "google-news-rss-social-index")
+                telemetry.setdefault("fallback_reason", "ZERO_AUTH_LOCAL_SOCIAL_EMPTY")
+            return local_frags
 
         # 3. Phase 6.8: Entity-to-Social-Source Resolution for X
         if not fragments and self.router.use_fxtwitter:
@@ -390,6 +569,31 @@ class SocialChannelHandlers:
         if not candidates:
             telemetry.update(mirror_attempted=False, mirror_result="NO_VALID_URLS")
         return candidates
+
+    def _local_social_index(self, platform, query, limit, query_id, query_class, query_text, telemetry):
+        try:
+            high_vol = os.getenv("AEGIS_LOCAL_HIGH_VOLUME", "false").strip().lower() in {"1", "true", "yes"}
+            cap = 15 if high_vol else 5
+            bounded_limit = min(int(limit or cap), cap)
+            frags = fetch_google_news_social_index(
+                platform, query, limit=bounded_limit,
+                query_id=query_id, query_class=query_class, query_text=query_text,
+                rss_reader=self.router.executor.execute_rss_read,
+            )
+        except Exception as exc:
+            telemetry.update(local_social_index_error=type(exc).__name__)
+            return []
+        if frags:
+            telemetry.update(
+                status="SUCCESS",
+                backend="google-news-rss-social-index",
+                retrieval_mode=RetrievalMode.RSS_FEED.value,
+                fallback_used=True,
+                fallback_reason="ZERO_AUTH_LOCAL_SOCIAL_INDEX",
+                authenticated=False,
+                valid_social_urls_retained=len(frags),
+            )
+        return frags
 
     def _indexed_fallback(self, platform, query, limit, query_id, query_class, query_text, telemetry):
         """

@@ -3,10 +3,14 @@
 Recent lists require caller-held IDs rather than exposing other users' queries.
 No jobs are restarted by a read, and a failed write never produces a saved link.
 """
+from __future__ import annotations
+
 import asyncio
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 import logging
+from pathlib import Path
 import sqlite3
 import uuid
 
@@ -14,15 +18,24 @@ logger = logging.getLogger(__name__)
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
+@contextmanager
 def _connection():
     from backend.db import database
     if database.SQLITE_DB_PATH == ":memory:":
         raise ValueError("Report history requires persistent SQLite storage")
-    connection = sqlite3.connect(database.SQLITE_DB_PATH, timeout=5)
-    connection.execute("""CREATE TABLE IF NOT EXISTS investigation_reports (
-        id TEXT PRIMARY KEY, agent TEXT NOT NULL, query TEXT NOT NULL,
-        created_at TEXT NOT NULL, report_json TEXT NOT NULL)""")
-    return connection
+    Path(database.SQLITE_DB_PATH).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database.SQLITE_DB_PATH, timeout=5.0)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute("PRAGMA busy_timeout=2000")
+        connection.execute("""CREATE TABLE IF NOT EXISTS investigation_reports (
+            id TEXT PRIMARY KEY, agent TEXT NOT NULL, query TEXT NOT NULL,
+            created_at TEXT NOT NULL, report_json TEXT NOT NULL)""")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_investigation_reports_created_at "
+            "ON investigation_reports(created_at DESC)"
+        )
+        yield connection
 
 
 def save_report(report):
@@ -41,6 +54,7 @@ def save_report(report):
             (identifier, str(report["_meta"].get("agent") or "claim_verifier"),
              str(report["_meta"].get("query") or "")[:1000],
              datetime.now(timezone.utc).isoformat(), encoded))
+        connection.commit()
     return saved
 
 

@@ -103,6 +103,8 @@ class GeminiService:
         system_instruction: Optional[str] = None,
         allow_mock_fallback: Optional[bool] = None,
         model: Optional[str] = None,
+        purpose: Optional[str] = None,
+        **kwargs,
     ) -> str:
         """
         Generate text completion with model and key fallback via LLMGateway.
@@ -119,10 +121,14 @@ class GeminiService:
         try:
             # No explicit model: use the configured preferred model followed by
             # the provider's permitted fallback chain.
+            call_kwargs = dict(kwargs)
+            if purpose is not None:
+                call_kwargs["purpose"] = purpose
             return self.gateway.generate_text(
                 full_prompt,
                 model=model,
                 allow_mock=mock_authorized,
+                **call_kwargs,
             )
         except Exception as exc:
             if not mock_authorized:

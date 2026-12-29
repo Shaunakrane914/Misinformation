@@ -11,9 +11,10 @@ Endpoints for omni-channel internet evidence acquisition:
 import logging
 import time
 from typing import Literal, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from backend.api.security import require_response_operator
 from backend.services.agent_reach import agent_reach_service
 
 logger = logging.getLogger(__name__)
@@ -138,8 +139,8 @@ def agent_reach_capabilities():
     try:
         return agent_reach_service.capabilities()
     except Exception as e:
-        logger.error(f"[API] AgentReach capabilities failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] AgentReach capabilities failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to load channel capabilities")
 
 
 @router.get("/health", summary="Channel Health & Probe Discovery")
@@ -150,8 +151,8 @@ def agent_reach_doctor():
     try:
         return agent_reach_service.health()
     except Exception as e:
-        logger.error(f"[API] AgentReach health check failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] AgentReach health check failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Channel health probe failed")
 
 
 @router.post("/scan", summary="Unified Cross-Platform Scan")
@@ -166,8 +167,8 @@ def agent_reach_scan(request: AgentReachScanRequest):
             max_results_per_platform=request.limit
         )
     except Exception as e:
-        logger.error(f"[API] AgentReach scan failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] AgentReach scan failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Multi-platform scan failed")
 
 
 @router.post("/omni-scan", summary="Domain-Directed Omni-Channel Scraper Pass")
@@ -190,8 +191,8 @@ def agent_reach_omni_scan(request: OmniScanRequest):
             limit_per_channel=request.limit
         )
     except Exception as e:
-        logger.error(f"[API] Omni-scan failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] Omni-scan failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Omni-scan failed")
 
 
 @router.post("/read", summary="Convert URL to Clean Markdown with SSRF Protection")
@@ -211,7 +212,7 @@ def agent_reach_read(request: AgentReachReadRequest):
 
 
 @router.post("/debug", summary="Retrieval Reality Telemetry & Multi-Query Debugger")
-def agent_reach_debug(request: AgentReachDebugRequest):
+def agent_reach_debug(request: AgentReachDebugRequest, _operator: None = Depends(require_response_operator)):
     """
     Developer diagnostics endpoint providing complete retrieval execution telemetry (Requirement 26).
     Uses the exact same execution path as production research.
@@ -358,5 +359,5 @@ def agent_reach_debug(request: AgentReachDebugRequest):
             "formatted_telemetry": "\n".join(lines),
         }
     except Exception as e:
-        logger.error(f"[API] AgentReach debug failed: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] AgentReach debug failed: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Retrieval debug failed")

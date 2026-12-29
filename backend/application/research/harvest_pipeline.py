@@ -26,10 +26,18 @@ from backend.services.research.source_quality import source_quality_engine
 def run_harvest_pipeline(request, budget, profile_name):
     from backend.services.research.research_profiles import get_research_profile
     from backend.infrastructure.acquisition.network.budget import PublicRequestBudget, public_request_budget
+    high_vol = os.getenv("AEGIS_LOCAL_HIGH_VOLUME", "false").strip().lower() in {"1", "true", "yes"}
+    if (
+        high_vol
+        and getattr(request, "research_profile", None) is None
+        and getattr(request, "domain", "") in {"financial", "brand", "personal", "trending"}
+    ):
+        profile_name = "EXTENDED"
     profile = get_research_profile(profile_name)
-    cap = {"QUICK": 40, "STANDARD": 80, "DEEP": 120}[profile.name]
+    cap = {"QUICK": 40, "STANDARD": 80, "DEEP": 120, "EXTENDED": 450}[profile.name]
     cap = min(cap, max(1, int(os.getenv("AEGIS_HARVEST_HTTP_CAP", str(cap)))))
-    http_budget = PublicRequestBudget(total=cap, per_host=24)
+    per_host = 60 if profile.name == "EXTENDED" else 24
+    http_budget = PublicRequestBudget(total=cap, per_host=per_host)
     try:
         with public_request_budget(http_budget):
             return _run_harvest_pipeline(request, budget, profile_name, http_budget)
@@ -49,8 +57,11 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
                   if request.timeout_seconds is not None else budget.timeout_seconds))
     # Explicit caller limits can lower, never silently enlarge, the selected mode.
     disabled = budget.max_deep_reads <= 0 or budget.max_candidates <= 0
-    profile = replace(profile, max_reads=min(profile.max_reads, max(1, budget.max_deep_reads)),
-                      max_candidates=min(profile.max_candidates, max(1, budget.max_candidates)))
+    if profile.name != "EXTENDED":
+        profile = replace(profile, max_reads=min(profile.max_reads, max(1, budget.max_deep_reads)),
+                          max_candidates=min(profile.max_candidates, max(1, budget.max_candidates)))
+    elif timeout < 120.0:
+        timeout = profile.timeout_seconds
     if disabled:
         timeout = 0.0
     run_id = uuid.uuid4().hex
@@ -119,7 +130,9 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     for capture in harvest.captures:
         # Classify the observed body before the pool fixes its structural type.
         # This also re-evaluates saved text without changing the captured bytes.
-        capture.metadata["temporal_required"] = request.domain == "trending"
+        _trend_wh = request.extra_params.get("trending_window_hours")
+        _strict_temporal = request.domain == "trending" and (_trend_wh is None or float(_trend_wh) > 0.0)
+        capture.metadata["temporal_required"] = _strict_temporal
         reconcile_captured_context(capture)
         pool.add_capture(capture)
     by_id = {item.id: item for item in harvest.candidates}
@@ -133,8 +146,10 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
 
     def qualify():
         accepted = []
+        _trend_wh = request.extra_params.get("trending_window_hours")
+        _strict_temporal = request.domain == "trending" and (_trend_wh is None or float(_trend_wh) > 0.0)
         for item in harvest.captures:
-            item.metadata["temporal_required"] = request.domain == "trending"
+            item.metadata["temporal_required"] = _strict_temporal
             reconcile_captured_context(item)
             # Final semantic decisions must concern captured body, not an old
             # search snippet or a provider's favorable headline.
@@ -143,20 +158,20 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
             item.snippet = item.content[:12_000]
             source_quality_engine.classify_and_score(item, target_name=request.target)
             result = relevance_gate.evaluate_item(item, request.target, domain=request.domain, intent=request.intent,
-                window_hours=request.extra_params.get("trending_window_hours") if request.domain == "trending" else None)
+                window_hours=_trend_wh if request.domain == "trending" else None)
             raw_record = pool.get(item.id) or {}
             structural_body = raw_record.get("source_type") in {"ARTICLE_BODY", "OFFICIAL_DOCUMENT", "COMMUNITY_POST", "STRUCTURED_PUBLIC_DATA"}
             from backend.services.research.source_registry import source_registry
             permission = source_registry.excerpt_decision(item.canonical_url, item.metadata.get('page_metadata'))
             item.metadata['source_use_permission'] = permission
             from backend.services.research.specialist_planning import matches_specialist_body
-            task_match = matches_specialist_body(item, request.extra_params.get("claim_text") or request.intent,
+            task_match = matches_specialist_body(item, request.extra_params.get("claim_text") or "",
                                                 request.target, request.domain)
             item.metadata["layer2_eligible"] = result.is_accepted and structural_body and permission['eligible'] and task_match
             reason = result.rejection_reason or ("NO_STRUCTURAL_BODY" if not structural_body else
                      permission.get('reason') if not permission['eligible'] else "REQUESTED_TASK_NOT_OBSERVED_IN_BODY" if not task_match else None)
             item.metadata["post_read_qualification_reason"] = reason
-            item.metadata["temporal_required"] = request.domain == "trending"
+            item.metadata["temporal_required"] = _strict_temporal
             item.metadata["temporal_eligible"] = result.is_accepted if request.domain == "trending" else True
             if item.metadata["layer2_eligible"]:
                 accepted.append(item)
@@ -208,6 +223,12 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     # classifiers on all harvested navigation/product text. Raw bytes and their
     # explicit rejection reasons remain inspectable in the pool below.
     read.investigated = [item for item in read.investigated if has_usable_passage(item)]
+    if request.domain == "trending" and read.investigated:
+        from backend.services.research.temporal_guard import temporal_guard as _tg
+        def _newest_sort_key(item):
+            dt = _tg.normalize_timestamp(getattr(item, "published_at", None))
+            return (1 if dt is not None else 0, dt.timestamp() if dt is not None else 0.0)
+        read.investigated.sort(key=_newest_sort_key, reverse=True)
     # The fallback decision follows exact passage qualification, not a long
     # landing page or provisional title match. It shares the still-open request
     # budget and the original deadline, including all prior host admissions.
@@ -240,7 +261,8 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     if reference_background is not None:
         assembled.telemetry["reference_background"] = reference_background
     if request.domain == "trending":
-        assembled.telemetry["trending_window_hours"] = request.extra_params.get("trending_window_hours", 48.0)
+        _final_wh = request.extra_params.get("trending_window_hours")
+        assembled.telemetry["trending_window_hours"] = 48.0 if _final_wh is None else float(_final_wh)
     if specialist_plan is not None:
         assembled.telemetry["specialist_planning"] = {
             **specialist_plan,
@@ -250,9 +272,13 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     assembled.telemetry["acquisition_metrics"]["findings"] = len(analysis.findings)
     assembled.telemetry["acquisition_metrics"]["publisher_independence_verified"] = False
     if request.domain == 'trending' and len(read.investigated) < 2:
-        from backend.services.research.trending_background import historical_background
-        assembled.telemetry['historical_background'] = historical_background(harvest.captures, request.target,
-            window_hours=request.extra_params.get("trending_window_hours", 48.0))
+        _bg_wh = request.extra_params.get("trending_window_hours")
+        _bg_wh = 48.0 if _bg_wh is None else float(_bg_wh)
+        if _bg_wh > 0.0:
+            from backend.services.research.trending_background import historical_background
+            assembled.telemetry['historical_background'] = historical_background(
+                harvest.captures, request.target, window_hours=_bg_wh
+            )
     measured = assembled.telemetry["acquisition_metrics"]
     funnel = assembled.telemetry["discovery_funnel"]
     from backend.services.research.discovery_funnel import summarize_qualification_decisions

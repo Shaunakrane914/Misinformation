@@ -18,6 +18,42 @@ Configure model keys only for providers you intend to call. Advisory features
 have explicit enable flags and policy budgets; do not rotate credentials or reset
 ledgers to evade quotas. A failed provider is not permission to fabricate evidence.
 
+Set `AEGIS_CLAIM_RAG_MODE=lexical` to rank captured claim-research passages with
+BM25 before the research agent's Gemini synthesis. For hybrid ranking, install
+`python -m pip install -e ".[rag]"`, pre-cache the
+[MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
+under the service account, then set `AEGIS_CLAIM_RAG_MODE=hybrid`.
+To pre-cache it, run:
+
+```bash
+python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', device='cpu', model_kwargs={'use_safetensors': True})"
+```
+
+Hybrid mode combines BM25 and dense ranks using reciprocal rank fusion. The
+request path loads weights from the local cache and falls back to BM25 if the
+encoder is unavailable. Only exact, model-approved passages enter this context,
+with one passage per source and original citation IDs and offsets. The research
+agent records the ranking method and selected IDs in `context_retrieval`. If
+there is no eligible context, this synthesis step uses its deterministic fallback.
+The default mode is `off`.
+
+Set `AEGIS_CLAIM_RAG_MODE=cascade` for deeper publisher capture and a second
+ranking stage. This mode uses the bounded DEEP profile and can retain up to
+48,000 characters per readable page. The existing request ceilings and
+publisher access checks apply. The claim acquisition plan excludes Reddit
+and X. Pre-cache the embedding model above and the
+[MS MARCO MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2):
+
+```bash
+python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L6-v2', device='cpu', model_kwargs={'use_safetensors': True})"
+```
+
+Cascade reads across qualifying captures and ranks up to 128 exact text windows
+with local embeddings. The cross-encoder reranks up to 24 windows, including room
+for exact keyword matches. If the reranker is unavailable, the trace records
+the fallback ranking. Model permission, passage offsets, and the prompt context
+budget are checked before selected windows reach Gemini.
+
 SEC public data does not require an API key. Its route requires a real approved
 `SEC_USER_AGENT` contact. Source-specific credentials, review records and approval
 flags remain necessary where the source requires them. Empty credentials and

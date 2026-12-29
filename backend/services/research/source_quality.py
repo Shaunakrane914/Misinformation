@@ -23,7 +23,18 @@ REGULATORY_GOVERNMENT_DOMAINS: Set[str] = {
     "sec.gov", "bseindia.com", "nseindia.com", "sebi.gov.in", "rbi.org.in",
     "fda.gov", "cpsc.gov", "ftc.gov", "fcc.gov", "justice.gov", "supremecourt.gov",
     "gov.uk", "fca.org.uk", "esma.europa.eu", "who.int", "cdc.gov", "nih.gov",
-    "wipo.int", "uspto.gov", "nhtsa.gov", "ec.europa.eu", "whitehouse.gov"
+    "wipo.int", "uspto.gov", "nhtsa.gov", "ec.europa.eu", "whitehouse.gov", "pib.gov.in"
+}
+
+PEER_REVIEWED_SCIENCE_DOMAINS: Set[str] = {
+    "nature.com", "science.org", "thelancet.com", "nejm.org", "bmj.com",
+    "pnas.org", "sciencedirect.com", "pubmed.ncbi.nlm.nih.gov", "cell.com"
+}
+
+ACCREDITED_FACTCHECK_DOMAINS: Set[str] = {
+    "snopes.com", "politifact.com", "factcheck.org", "altnews.in", "boomlive.in",
+    "fullfact.org", "leadstories.com", "factcheck.afp.com", "healthfeedback.org",
+    "climatefeedback.org", "sciencefeedback.co", "vishwasnews.com", "checkyourfact.com"
 }
 
 TIER1_PRESS_DOMAINS: Set[str] = {
@@ -35,13 +46,12 @@ TIER1_PRESS_DOMAINS: Set[str] = {
     "indiatoday.in", "zeenews.india.com", "news18.com", "nbcnews.com", "cbsnews.com",
     "abcnews.go.com", "sky.com", "france24.com", "dw.com", "euronews.com",
     "independent.co.uk", "telegraph.co.uk", "timesofindia.indiatimes.com", "indiatimes.com",
-    "theprint.in", "thewire.in", "scroll.in", "deccanherald.com", "aninews.in", "pib.gov.in"
+    "theprint.in", "thewire.in", "scroll.in", "deccanherald.com", "aninews.in"
 }
 
 SPECIALIZED_TECH_INDUSTRY_DOMAINS: Set[str] = {
     "techcrunch.com", "arstechnica.com", "theverge.com", "wired.com", "coindesk.com",
-    "cointelegraph.com", "nature.com", "science.org", "sciencedirect.com",
-    "biorxiv.org", "arxiv.org", "github.com", "electrek.co", "autocarindia.com",
+    "cointelegraph.com", "biorxiv.org", "arxiv.org", "electrek.co", "autocarindia.com",
     "carandbike.com", "sneakersnews.com", "complex.com", "variety.com", "deadline.com"
 }
 
@@ -219,17 +229,24 @@ class SourceQualityEngine:
             structured = project_financial_document((item.metadata.get("page_metadata") or {}).get("financial_document"), item.content or "")
             is_structured = bool(domain == "data.sec.gov" and item.metadata.get("read_success")
                                  and structured and structured["source_url"] == url and structured["facts"])
+            is_press_or_release = bool(
+                not is_index and not is_metadata and (
+                    path.endswith((".aspx", ".asp", ".php"))
+                    or any(seg in path for seg in ("/press", "/media/", "/news", "/scripts/", "/emergencies/", "/drugs/", "/advisories/", "/announcements", "/circular"))
+                )
+            )
             is_document = bool(not is_index and not is_metadata and (
                 has_filing_marker or path.endswith((".htm", ".html", ".pdf", ".xml")) or "/filing" in path
                 or re.search(r"/edgar/(?:10k|10q|8k)(?:/|$)", path)
                 or is_structured
+                or is_press_or_release
             ))
             item.metadata["authority_scope"] = "REGULATORY_DOCUMENT" if is_document else "REGULATOR_REFERENCE"
             item.source_role = SourceRole.PRIMARY.value if is_document else SourceRole.DISCOVERY.value
             item.source_tier = SourceTier.TIER_1_OFFICIAL_FILING.value if is_document else SourceTier.TIER_3_AGGREGATE.value
             item.primary_source = is_document
             item.official_source = True
-            base_score = 0.98 if is_document else 0.60
+            base_score = 0.98 if (is_document and not is_press_or_release) else (0.93 if is_press_or_release else 0.60)
 
         elif is_official:
             path = urllib.parse.urlsplit(url).path.lower().strip("/")
@@ -243,6 +260,18 @@ class SourceQualityEngine:
             item.official_source = True
             base_score = 0.60 if is_landing else 0.92
 
+        elif _matches_registry(domain, PEER_REVIEWED_SCIENCE_DOMAINS):
+            item.source_role = SourceRole.PRIMARY.value
+            item.source_tier = SourceTier.TIER_1_ORIGINAL_DOCUMENT.value
+            item.primary_source = True
+            base_score = 0.90
+
+        elif _matches_registry(domain, ACCREDITED_FACTCHECK_DOMAINS):
+            item.source_role = SourceRole.SECONDARY.value
+            item.source_tier = SourceTier.TIER_2_INVESTIGATIVE.value
+            item.primary_source = False
+            base_score = 0.84
+
         elif is_encyclopedia:
             item.source_role = SourceRole.AGGREGATOR.value
             item.source_tier = SourceTier.TIER_3_AGGREGATE.value
@@ -251,10 +280,18 @@ class SourceQualityEngine:
             base_score = 0.60
 
         elif hostname_matches(domain, "github.com"):
-            item.source_role = SourceRole.PRIMARY.value
-            item.source_tier = SourceTier.TIER_1_ORIGINAL_DOCUMENT.value
-            item.primary_source = True
-            base_score = 0.88
+            gh_path = urllib.parse.urlsplit(url).path.lower()
+            is_official_advisory = "/security/advisories/" in gh_path or "/releases/tag/" in gh_path
+            if is_official_advisory:
+                item.source_role = SourceRole.SECONDARY.value
+                item.source_tier = SourceTier.TIER_2_INVESTIGATIVE.value
+                item.primary_source = False
+                base_score = 0.74
+            else:
+                item.source_role = SourceRole.COMMUNITY.value
+                item.source_tier = SourceTier.TIER_3_INVESTOR_COMMUNITY.value
+                item.primary_source = False
+                base_score = 0.62
 
         elif _matches_registry(domain, TIER1_PRESS_DOMAINS):
             item.source_role = SourceRole.SECONDARY.value

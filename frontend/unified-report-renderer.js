@@ -1328,12 +1328,93 @@ function renderExportToolbar(report) {
     <div class="ur-export-toolbar">
       <div class="ur-export-meta">
         <span class="ur-export-title">INVESTIGATION DOSSIER</span>
-        <span class="ur-export-sub">${agent} &bull; Aegis Schema v3.8.0 &bull; Cryptographic Provenance</span>
+        <span class="ur-export-sub">${agent} &bull; Aegis Schema v3.8.0 &bull; Evidence-Backed Export</span>
       </div>
-      <div class="ur-export-btns">
+      <div class="ur-export-btns" style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button type="button" class="ur-export-btn" id="urBtnExportHtml">Export Printable HTML</button>
+        <button type="button" class="ur-export-btn" id="urBtnExportMd">Export Markdown</button>
         <button type="button" class="ur-export-btn" id="urBtnExportJson">Export JSON Dossier</button>
       </div>
     </div>`;
+}
+
+function buildMarkdownReport(report) {
+  const meta = (report && report._meta) || {};
+  const verdict = report && report.verdict && typeof report.verdict === 'object'
+    ? (report.verdict.verdict || report.verdict.status || 'UNVERIFIED')
+    : (report && report.investigation_status === 'ACQUISITION_FAILED' ? 'ACQUISITION_FAILED' : (meta.verdict || 'UNVERIFIED'));
+  const lines = [
+    `# Aegis Protocol — Investigation Briefing`,
+    ``,
+    `- **Query / Claim:** ${String(meta.query || 'Investigation result').replace(/\r?\n/g, ' ')}`,
+    `- **Workspace:** ${String(meta.agent || 'research')}`,
+    `- **Generated:** ${String(meta.generated_at || new Date().toISOString())}`,
+    `- **Assessment:** ${String(verdict)}`,
+    ``,
+    `> **Epistemic Notice:** Retained source assertions are not authenticated facts. Source grouping does not establish independent confirmation.`,
+    ``,
+    `## Summary`,
+    ``,
+    String(report && report.summary ? report.summary : 'No summary was returned.'),
+    ``,
+  ];
+  const findings = array(report && report.findings).filter(f => typeof f === 'string' && f.trim());
+  if (findings.length) {
+    lines.push(`## Key Findings`, ``);
+    findings.forEach((f, idx) => lines.push(`${idx + 1}. ${f}`));
+    lines.push(``);
+  }
+  const sources = retainedSources(report || {});
+  if (sources.length) {
+    lines.push(`## Retained Source Citations (${sources.length})`, ``);
+    sources.forEach((item, idx) => {
+      const url = safeEvidenceUrl(item.url);
+      const title = String(item.title || 'Captured source').replace(/[\[\]]/g, '');
+      const ts = item.timestamp ? ` (${item.timestamp})` : '';
+      lines.push(`${idx + 1}. ${url ? `[${title}](${url})` : title}${ts}`);
+      if (item.snippet) lines.push(`   > ${String(item.snippet).replace(/\r?\n/g, ' ').slice(0, 320)}`);
+    });
+    lines.push(``);
+  }
+  return lines.join('\n');
+}
+
+function buildPrintableHtmlReport(report) {
+  const meta = (report && report._meta) || {};
+  const verdict = report && report.verdict && typeof report.verdict === 'object'
+    ? (report.verdict.verdict || report.verdict.status || 'UNVERIFIED')
+    : (report && report.investigation_status === 'ACQUISITION_FAILED' ? 'ACQUISITION_FAILED' : (meta.verdict || 'UNVERIFIED'));
+  const findings = array(report && report.findings).filter(f => typeof f === 'string' && f.trim());
+  const sources = retainedSources(report || {});
+  const sourceItems = sources.map((item, idx) => {
+    const url = safeEvidenceUrl(item.url);
+    return `<li><strong>[${idx + 1}]</strong> ${url ? `<a href="${esc(url)}">${esc(item.title || url)}</a>` : esc(item.title || 'Captured source')}${item.timestamp ? ` <small>(${esc(item.timestamp)})</small>` : ''}${item.snippet ? `<blockquote>${esc(String(item.snippet).slice(0, 400))}</blockquote>` : ''}</li>`;
+  }).join('');
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aegis Briefing — ${esc(meta.query || 'Investigation')}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 860px; margin: 32px auto; padding: 0 20px; color: #0f172a; line-height: 1.6; }
+    header { border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 20px; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 4px; background: #e2e8f0; font-weight: 700; font-size: 0.85rem; }
+    .notice { background: #f8fafc; border-left: 4px solid #334155; padding: 10px 14px; margin: 16px 0; font-size: 0.9rem; }
+    blockquote { margin: 6px 0 12px; padding-left: 12px; border-left: 3px solid #cbd5e1; color: #334155; }
+    @media print { body { margin: 0; } a::after { content: " (" attr(href) ")"; font-size: 0.8em; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>${esc(meta.query || 'Aegis Protocol Investigation Briefing')}</h1>
+    <p><span class="pill">${esc(verdict)}</span> &bull; Workspace: ${esc(meta.agent || 'research')} &bull; Generated: ${esc(meta.generated_at || new Date().toISOString())}</p>
+  </header>
+  <div class="notice">Retained source assertions are not authenticated facts. Source grouping does not establish independent confirmation.</div>
+  <section><h2>Summary</h2><p>${esc(report && report.summary ? report.summary : 'No summary was returned.')}</p></section>
+  ${findings.length ? `<section><h2>Key Findings</h2><ul>${findings.map(f => `<li>${esc(f)}</li>`).join('')}</ul></section>` : ''}
+  <section><h2>Retained Source Citations (${sources.length})</h2>${sources.length ? `<ol>${sourceItems}</ol>` : '<p>No source records retained.</p>'}</section>
+</body>
+</html>`;
 }
 
 // ─── Main export ──────────────────────────────────────────────────────────────
@@ -1366,6 +1447,267 @@ function renderSignalMasthead(report) {
       </div>
     </div>
   `;
+}
+
+function renderScrapeShowcase(report) {
+  const sc = report && report.scrape_showcase;
+  if (!sc || typeof sc !== 'object') return '';
+  const funnel = sc.funnel && typeof sc.funnel === 'object' ? sc.funnel : {};
+  const intel = sc.extracted_intel && typeof sc.extracted_intel === 'object' ? sc.extracted_intel : {};
+  const sources = array(sc.scraped_sources).filter(s => s && typeof s === 'object');
+  const adapters = array(sc.adapter_telemetry).filter(a => a && typeof a === 'object');
+  const metrics = array(intel.numbers_and_metrics).filter(m => m && typeof m === 'object');
+  const quotes = array(intel.attributed_quotes).filter(q => q && typeof q === 'object');
+  const dates = array(intel.dated_events).filter(d => d && typeof d === 'object');
+  const entities = array(intel.key_entities).filter(e => e && typeof e === 'object');
+  const profile = intel.entity_profile && typeof intel.entity_profile === 'object' ? intel.entity_profile : null;
+
+  const kb = ((Number(funnel.total_bytes_captured || 0)) / 1024).toFixed(1);
+  const sha = funnel.payload_sha256 ? String(funnel.payload_sha256).slice(0, 12) : '—';
+  const maxFunnel = Math.max(1, Number(funnel.urls_discovered || 0), Number(funnel.queries_planned || 0));
+  const funnelRows = [
+    ['Queries succeeded', `${Number(funnel.queries_succeeded || 0)} / ${Number(funnel.queries_planned || 0)}`, Number(funnel.queries_succeeded || 0)],
+    ['URLs discovered', Number(funnel.urls_discovered || 0), Number(funnel.urls_discovered || 0)],
+    ['Pages fetched', Number(funnel.pages_fetched || 0), Number(funnel.pages_fetched || 0)],
+    ['Full bodies extracted', Number(funnel.full_bodies_extracted || 0), Number(funnel.full_bodies_extracted || 0)],
+    ['Background references', Number(funnel.background_references || 0), Number(funnel.background_references || 0)],
+    ['Social / video leads', Number(funnel.social_video_leads || 0), Number(funnel.social_video_leads || 0)],
+    ['Qualified articles', Number(funnel.qualified_sources || 0), Number(funnel.qualified_sources || 0)],
+    ['Filtered out (kept below)', Number(funnel.filtered_out_sources || 0), Number(funnel.filtered_out_sources || 0)],
+  ].map(([label, val, num]) => {
+    const pctW = Math.min(100, Math.round((Number(num) / maxFunnel) * 100));
+    return `<div style="display:grid;grid-template-columns:168px 1fr 64px;align-items:center;gap:10px;padding:4px 0;font-size:0.78rem;">
+      <span style="color:var(--text-secondary, #cbd5e1);">${esc(label)}</span>
+      <span style="height:6px;background:var(--border-subtle, #263040);border-radius:3px;overflow:hidden;display:block;"><span style="display:block;height:100%;width:${pctW}%;background:var(--accent-primary, #5ea0f5);"></span></span>
+      <span style="text-align:right;font-variant-numeric:tabular-nums;font-family:var(--font-mono, monospace);font-size:0.75rem;color:var(--text-primary, #f1f5f9);">${esc(String(val))}</span>
+    </div>`;
+  }).join('');
+
+  const profileHtml = profile ? (() => {
+    const safeProfUrl = safeEvidenceUrl(profile.url);
+    const profLink = safeProfUrl
+      ? ` <a href="${esc(safeProfUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-primary, #7eb6ff);text-decoration:none;font-size:0.75rem;">${esc(profile.source || 'Source')} ↗</a>`
+      : '';
+    return `<div style="padding:10px 0 12px 0;border-bottom:1px solid var(--border-subtle, #263040);margin-bottom:12px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:4px;">
+        <strong style="font-size:0.94rem;color:var(--text-primary, #f1f5f9);">${esc(profile.label || sc.target || '')}</strong>
+        ${profile.qid ? `<span style="font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);">${esc(profile.qid)}</span>` : ''}
+        ${profLink}
+      </div>
+      <div style="font-size:0.82rem;line-height:1.45;color:var(--text-secondary, #cbd5e1);max-width:74ch;">${esc(profile.description || '')}</div>
+    </div>`;
+  })() : '';
+
+  const statsLine = `<div style="display:flex;flex-wrap:wrap;gap:18px;font-family:var(--font-mono, monospace);font-size:0.74rem;font-variant-numeric:tabular-nums;color:var(--text-dim, #94a3b8);padding:10px 0 12px 0;border-bottom:1px solid var(--border-subtle, #263040);margin-bottom:12px;">
+    <span>Words extracted: <strong style="color:var(--text-primary, #f1f5f9);">${esc(String(Number(funnel.total_words_extracted || 0)))}</strong></span>
+    <span>Captured: <strong style="color:var(--text-primary, #f1f5f9);">${esc(kb)} KB</strong></span>
+    <span>Unique hosts: <strong style="color:var(--text-primary, #f1f5f9);">${esc(String(Number(funnel.unique_hosts || 0)))}</strong></span>
+    <span>SHA-256: <strong style="color:var(--text-primary, #f1f5f9);">${esc(sha)}</strong></span>
+  </div>`;
+
+  const reasonsMap = funnel.rejection_breakdown && typeof funnel.rejection_breakdown === 'object' ? funnel.rejection_breakdown : {};
+  const reasonLine = Object.keys(reasonsMap).length
+    ? `<div style="font-size:0.74rem;color:var(--text-dim, #94a3b8);margin:0 0 12px 0;line-height:1.5;">Filter breakdown: ${Object.entries(reasonsMap).slice(0, 6).map(([k, v]) => `<span>${esc(k)} (${esc(String(v))})</span>`).join(' · ')}</div>`
+    : '';
+
+  const tabs = [
+    ['sources', `Raw Sources (${sources.length})`],
+    ['metrics', `Numbers & Metrics (${metrics.length})`],
+    ['quotes', `Quotes (${quotes.length})`],
+    ['dates', `Timeline (${dates.length})`],
+    ['adapters', `Entities & Waterfall (${adapters.length})`],
+  ].map(([id, label], i) =>
+    `<button type="button" role="tab" aria-selected="${i === 0 ? 'true' : 'false'}" data-sc-tab="${esc(id)}" style="padding:6px 12px;border:1px solid var(--border-subtle, #2a3444);background:${i === 0 ? 'var(--bg-elevated, #1d2633)' : 'transparent'};color:var(--text-primary, #e5e9f0);font-size:0.75rem;cursor:pointer;border-radius:3px;">${esc(label)}</button>`
+  ).join('');
+
+  const sourceRows = sources.length ? sources.map(s => {
+    const safeUrl = safeEvidenceUrl(s.url);
+    const link = safeUrl
+      ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-primary, #7eb6ff);text-decoration:none;font-size:0.72rem;font-family:var(--font-mono, monospace);">Open ↗</a>`
+      : `<span style="color:var(--text-dim, #94a3b8);font-size:0.72rem;">No safe URL</span>`;
+    const reasons = array(s.qualification_reasons).join(', ');
+    const hashShort = s.raw_capture_sha256 ? String(s.raw_capture_sha256).slice(0, 10) : '—';
+    const filterBucket = s.qualification_status === 'QUALIFIED'
+      ? 'qualified'
+      : s.source_type === 'BACKGROUND_REFERENCE'
+        ? 'background'
+        : s.source_type === 'BLOCKED_OR_FAILED'
+          ? 'failed'
+          : 'filtered';
+    return `<div class="ur-sc-row" data-sc-bucket="${esc(filterBucket)}" style="padding:10px 0;border-bottom:1px solid var(--border-subtle, #263040);">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-family:var(--font-mono, monospace);font-size:0.72rem;font-variant-numeric:tabular-nums;color:var(--text-dim, #94a3b8);margin-bottom:4px;">
+        <span>${esc(s.source_type)} · ${esc(s.publisher_host || 'unknown')} · HTTP ${esc(s.http_status == null ? '—' : String(s.http_status))}</span>
+        <span>${esc(String(s.word_count || 0))} words · ${esc((Number(s.utf8_bytes || 0) / 1024).toFixed(1))} KB · #${esc(hashShort)} · ${esc(s.qualification_status)}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+        <strong style="font-size:0.86rem;color:var(--text-primary, #f1f5f9);">${esc(s.title)}</strong>
+        ${link}
+      </div>
+      ${reasons ? `<div style="font-size:0.72rem;color:var(--text-dim, #94a3b8);margin-top:3px;">Reason: ${esc(reasons)}</div>` : ''}
+      ${s.preview_excerpt ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.74rem;color:var(--text-secondary, #cbd5e1);">Inspect raw scraped text</summary><div style="margin-top:6px;font-size:0.8rem;line-height:1.5;color:var(--text-secondary, #cbd5e1);max-width:74ch;">${esc(s.preview_excerpt)}</div></details>` : ''}
+    </div>`;
+  }).join('') : `<p style="font-size:0.82rem;color:var(--text-dim, #94a3b8);">No raw source snapshots retained for this scan.</p>`;
+
+  const sourcePanel = `<div data-sc-panel="sources">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+      ${[['all', 'All'], ['qualified', 'Qualified'], ['filtered', 'Filtered Out'], ['background', 'Background'], ['failed', 'Failed']].map(([k, lbl], i) =>
+        `<button type="button" data-sc-filter="${esc(k)}" style="padding:3px 9px;border:1px solid var(--border-subtle, #2a3444);background:${i === 0 ? 'var(--bg-elevated, #1d2633)' : 'transparent'};color:var(--text-secondary, #cbd5e1);font-size:0.72rem;cursor:pointer;border-radius:3px;">${esc(lbl)}</button>`
+      ).join('')}
+    </div>
+    ${sourceRows}
+  </div>`;
+
+  const metricsPanel = `<div data-sc-panel="metrics" hidden>${
+    metrics.length ? metrics.map(m => {
+      const safeUrl = safeEvidenceUrl(m.url);
+      const link = safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-primary, #7eb6ff);text-decoration:none;">${esc(m.host || 'source')} ↗</a>` : esc(m.host || 'source');
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border-subtle, #263040);">
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:0.84rem;">
+          <strong style="color:var(--text-primary, #f1f5f9);font-variant-numeric:tabular-nums;">${esc(m.value)}</strong>
+          <span style="font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);">[${esc(String(m.start || 0))}:${esc(String(m.end || 0))}] · ${link}</span>
+        </div>
+        <div style="font-size:0.79rem;line-height:1.45;color:var(--text-secondary, #cbd5e1);margin-top:3px;max-width:74ch;">${esc(m.context || '')}</div>
+      </div>`;
+    }).join('') : `<p style="font-size:0.82rem;color:var(--text-dim, #94a3b8);">No explicit currency, percentage, or period figures extracted from readable bodies.</p>`
+  }</div>`;
+
+  const quotesPanel = `<div data-sc-panel="quotes" hidden>${
+    quotes.length ? quotes.map(q => {
+      const safeUrl = safeEvidenceUrl(q.url);
+      const link = safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-primary, #7eb6ff);text-decoration:none;">${esc(q.host || 'source')} ↗</a>` : esc(q.host || 'source');
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border-subtle, #263040);">
+        <div style="font-size:0.84rem;line-height:1.45;color:var(--text-primary, #f1f5f9);max-width:74ch;">“${esc(q.quote)}”</div>
+        <div style="font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);margin-top:4px;">Attributed to ${esc(q.speaker)} · [${esc(String(q.start || 0))}:${esc(String(q.end || 0))}] · ${link}</div>
+      </div>`;
+    }).join('') : `<p style="font-size:0.82rem;color:var(--text-dim, #94a3b8);">No speaker-attributed direct quotations extracted from readable bodies.</p>`
+  }</div>`;
+
+  const datesPanel = `<div data-sc-panel="dates" hidden>${
+    dates.length ? dates.map(d => {
+      const safeUrl = safeEvidenceUrl(d.url);
+      const link = safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-primary, #7eb6ff);text-decoration:none;">${esc(d.host || 'source')} ↗</a>` : esc(d.host || 'source');
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border-subtle, #263040);display:grid;grid-template-columns:140px 1fr;gap:12px;">
+        <span style="font-family:var(--font-mono, monospace);font-size:0.74rem;font-variant-numeric:tabular-nums;color:var(--text-primary, #f1f5f9);">${esc(d.date_label)}</span>
+        <div style="font-size:0.8rem;line-height:1.45;color:var(--text-secondary, #cbd5e1);">${esc(d.context || '')} <span style="font-size:0.72rem;color:var(--text-dim, #94a3b8);">· ${link}</span></div>
+      </div>`;
+    }).join('') : `<p style="font-size:0.82rem;color:var(--text-dim, #94a3b8);">No dated mentions extracted from readable bodies.</p>`
+  }</div>`;
+
+  const maxLat = Math.max(100, ...adapters.map(a => Number(a.latency_ms || 0)));
+  const adapterRows = adapters.map(a => {
+    const lat = Number(a.latency_ms || 0);
+    const w = Math.min(100, Math.round((lat / maxLat) * 100));
+    return `<div style="display:grid;grid-template-columns:110px 76px 1fr 78px 66px;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border-subtle, #263040);font-family:var(--font-mono, monospace);font-size:0.72rem;font-variant-numeric:tabular-nums;">
+      <span style="color:var(--text-primary, #f1f5f9);">${esc(a.channel)}</span>
+      <span style="color:var(--text-dim, #94a3b8);">${esc(a.status)}</span>
+      <span style="height:6px;background:var(--border-subtle, #263040);border-radius:3px;overflow:hidden;display:block;"><span style="display:block;height:100%;width:${w}%;background:var(--accent-primary, #5ea0f5);"></span></span>
+      <span style="text-align:right;color:var(--text-secondary, #cbd5e1);">${esc(String(lat))} ms</span>
+      <span style="text-align:right;color:var(--text-primary, #f1f5f9);">${esc(String(a.result_count_raw || 0))}→${esc(String(a.result_count_normalized || 0))}</span>
+    </div>`;
+  }).join('');
+  const entityLine = entities.length
+    ? `<div style="margin-bottom:14px;font-size:0.8rem;line-height:1.8;color:var(--text-secondary, #cbd5e1);">Co-occurring entities: ${entities.map(e => `<span style="display:inline-block;padding:1px 7px;margin:2px 4px 2px 0;border:1px solid var(--border-subtle, #2a3444);border-radius:3px;font-size:0.74rem;">${esc(e.name)} <strong style="font-variant-numeric:tabular-nums;">${esc(String(e.count))}</strong></span>`).join('')}</div>`
+    : '';
+  const adaptersPanel = `<div data-sc-panel="adapters" hidden>${entityLine}${adapterRows || '<p style="font-size:0.82rem;color:var(--text-dim, #94a3b8);">No query telemetry recorded.</p>'}</div>`;
+
+  return section('ur-scrape-showcase', 'SCRAPING PIPELINE & RAW-TO-STRUCTURED INTEL',
+    `<p style="font-size:0.78rem;color:var(--text-dim, #94a3b8);margin:0 0 12px 0;">Measured acquisition funnel, adapter timing, and deterministic offset-grounded extractions directly from captured bytes. Extracted figures, quotes, and dates are unverified source observations, not factual verdicts.</p>
+     ${profileHtml}
+     ${funnelRows}
+     ${statsLine}
+     ${reasonLine}
+     <div role="tablist" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px 0;">${tabs}</div>
+     ${sourcePanel}${metricsPanel}${quotesPanel}${datesPanel}${adaptersPanel}`);
+}
+
+function bindScrapeShowcase(container) {
+  if (!container || typeof container.querySelector !== 'function') return;
+  const host = container.querySelector('#ur-scrape-showcase');
+  if (!host || typeof host.querySelectorAll !== 'function') return;
+  const tabs = host.querySelectorAll('[data-sc-tab]');
+  const panels = host.querySelectorAll('[data-sc-panel]');
+  tabs.forEach(btn => btn.addEventListener('click', () => {
+    const target = btn.dataset.scTab;
+    tabs.forEach(b => {
+      const active = b === btn;
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+      b.style.background = active ? 'var(--bg-elevated, #1d2633)' : 'transparent';
+    });
+    panels.forEach(p => { p.hidden = p.dataset.scPanel !== target; });
+  }));
+  const filters = host.querySelectorAll('[data-sc-filter]');
+  const rows = host.querySelectorAll('.ur-sc-row');
+  filters.forEach(btn => btn.addEventListener('click', () => {
+    const bucket = btn.dataset.scFilter || 'all';
+    filters.forEach(b => { b.style.background = b === btn ? 'var(--bg-elevated, #1d2633)' : 'transparent'; });
+    rows.forEach(row => { row.style.display = (bucket === 'all' || row.dataset.scBucket === bucket) ? '' : 'none'; });
+  }));
+}
+
+function renderSocialSignals(report) {
+  const signals = array(report && report.social_signals).filter(s => s && typeof s === 'object');
+  if (!signals.length) return '';
+  const counts = { all: signals.length, reddit: 0, twitter: 0, youtube: 0 };
+  signals.forEach(s => {
+    const p = String(s.platform || s.channel || '').toLowerCase();
+    if (p === 'reddit' || p === 'twitter' || p === 'youtube') counts[p] += 1;
+  });
+  const chips = [
+    ['all', `ALL (${counts.all})`],
+    ...(counts.reddit ? [['reddit', `REDDIT (${counts.reddit})`]] : []),
+    ...(counts.twitter ? [['twitter', `TWITTER / X (${counts.twitter})`]] : []),
+    ...(counts.youtube ? [['youtube', `YOUTUBE (${counts.youtube})`]] : []),
+  ].map(([key, label], idx) =>
+    `<button type="button" class="ur-social-tab${idx === 0 ? ' is-active' : ''}" data-social-filter="${esc(key)}" style="padding:4px 10px;border:1px solid var(--border-subtle, #2a3444);background:${idx === 0 ? 'var(--bg-elevated, #1d2633)' : 'transparent'};color:var(--text-primary, #e5e9f0);font-family:var(--font-mono, monospace);font-size:0.72rem;cursor:pointer;border-radius:3px;">${esc(label)}</button>`
+  ).join('');
+  const cards = signals.map(s => {
+    const plat = String(s.platform || s.channel || 'social').toLowerCase();
+    const label = plat === 'twitter' ? 'TWITTER / X' : plat.toUpperCase();
+    const safeUrl = safeEvidenceUrl(s.url || s.canonical_url);
+    const link = safeUrl
+      ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--accent-primary, #7eb6ff);text-decoration:none;">Open source ↗</a>`
+      : `<span style="font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);">Source URL unavailable</span>`;
+    const meta = s.metadata && typeof s.metadata === 'object' ? s.metadata : {};
+    const disc = meta.honest_disclosure
+      ? `<div style="font-size:0.72rem;color:var(--text-dim, #94a3b8);font-family:var(--font-mono, monospace);margin-top:6px;">${esc(meta.honest_disclosure)}</div>`
+      : '';
+    const dateStr = s.published_at ? esc(String(s.published_at).slice(0, 22)) : 'Date unavailable';
+    return `<article class="ur-social-card" data-social-platform="${esc(plat)}" style="border:1px solid var(--border-subtle, #263040);border-radius:4px;padding:12px;background:var(--bg-surface, #111827);">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);margin-bottom:6px;">
+        <span>${esc(label)} · ${esc(s.source || s.author || label)}</span>
+        <span>${esc(s.source_role || 'COMMUNITY')}</span>
+      </div>
+      <div style="font-weight:600;font-size:0.88rem;line-height:1.35;margin-bottom:6px;color:var(--text-primary, #f1f5f9);">${esc(s.title || '')}</div>
+      <div style="font-size:0.8rem;line-height:1.45;color:var(--text-secondary, #cbd5e1);">${esc(s.snippet || '')}</div>
+      ${disc}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-family:var(--font-mono, monospace);font-size:0.72rem;color:var(--text-dim, #94a3b8);">
+        <span>${dateStr}</span>
+        ${link}
+      </div>
+    </article>`;
+  }).join('');
+  return section('ur-social-signals', 'SOCIAL & VIDEO LEADS',
+    `<p style="font-size:0.78rem;color:var(--text-dim, #94a3b8);margin:0 0 10px 0;">Indexed public feed leads (Google News RSS / yt-dlp metadata). Full threads, posts, and transcripts were not acquired; these items do not establish factual verification, financial figures, or threats.</p>
+     <div class="ur-social-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">${chips}</div>
+     <div class="ur-social-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:10px;">${cards}</div>`);
+}
+
+function bindSocialSignals(container) {
+  if (!container || typeof container.querySelectorAll !== 'function') return;
+  const buttons = container.querySelectorAll('[data-social-filter]');
+  const cards = container.querySelectorAll('.ur-social-card');
+  if (!buttons.length || !cards.length) return;
+  buttons.forEach(btn => btn.addEventListener('click', () => {
+    const filter = btn.dataset.socialFilter || 'all';
+    buttons.forEach(b => {
+      const active = b === btn;
+      b.classList.toggle('is-active', active);
+      b.style.background = active ? 'var(--bg-elevated, #1d2633)' : 'transparent';
+    });
+    cards.forEach(card => {
+      card.style.display = (filter === 'all' || card.dataset.socialPlatform === filter) ? '' : 'none';
+    });
+  }));
 }
 
 function renderUnifiedReport(container, report) {
@@ -1436,7 +1778,9 @@ function renderUnifiedReport(container, report) {
   if (typeof window !== 'undefined') window.AegisHistory?.remember(report);
   const html = [
     renderSummary(report),
+    renderScrapeShowcase(report),
     renderEvidenceWorkbench(report),
+    renderSocialSignals(report),
     '<details class="ur-report-details"><summary>Source records, background and report details</summary>',
     renderAllegationMatrix(report),
     renderCorroborationIllusion(report),
@@ -1466,13 +1810,15 @@ function renderUnifiedReport(container, report) {
     section?.querySelector('.ur-heading-button')?.setAttribute('aria-expanded', 'true');
   }));
   bindEvidenceWorkbench(container, report);
+  bindScrapeShowcase(container);
+  bindSocialSignals(container);
   container.querySelectorAll('[data-copy-report-id]').forEach(button => button.addEventListener('click', async () => {
     const status = button.parentElement.querySelector('[data-copy-status]');
     try { await navigator.clipboard.writeText(button.dataset.copyReportId); status.textContent = 'Full ID copied.'; }
     catch (_) { status.textContent = 'Copy unavailable. Expand Report ID to select the full value.'; }
   }));
   container.querySelectorAll('.ur-section').forEach(sec => {
-    if (!['ur-summary', 'ur-evidence-workbench'].includes(sec.id)) {
+    if (!['ur-summary', 'ur-scrape-showcase', 'ur-evidence-workbench', 'ur-social-signals'].includes(sec.id)) {
       sec.classList?.add('ur-collapsed'); sec.querySelector?.('.ur-heading-button')?.setAttribute('aria-expanded', 'false');
     }
   });
@@ -1544,27 +1890,27 @@ function renderUnifiedReport(container, report) {
     });
   });
 
-  // Client-side dossier export handler
-  const exportBtn = typeof container.querySelector === 'function'
-    ? container.querySelector('#urBtnExportJson')
-    : null;
-  if (exportBtn) {
-    exportBtn.addEventListener('click', () => {
-      if (typeof window === 'undefined' || typeof document === 'undefined') return;
-      try {
-        const payloadStr = JSON.stringify(report, null, 2);
-        const blob = new Blob([payloadStr], { type: 'application/json' });
-        const objUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = objUrl;
-        a.download = `aegis-dossier-${(report._meta && report._meta.agent) || 'investigation'}-${Date.now()}.json`;
-        a.click();
-        URL.revokeObjectURL(objUrl);
-      } catch (err) {
-        console.warn('[Aegis] Failed to download dossier:', err);
-      }
-    });
-  }
+  // Client-side dossier export handlers (JSON, Markdown, Printable HTML)
+  const triggerDownload = (content, mimeType, ext) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    try {
+      const blob = new Blob([content], { type: mimeType });
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = `aegis-dossier-${(report._meta && report._meta.agent) || 'investigation'}-${Date.now()}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch (err) {
+      console.warn('[Aegis] Failed to download dossier:', err);
+    }
+  };
+  const exportBtn = typeof container.querySelector === 'function' ? container.querySelector('#urBtnExportJson') : null;
+  if (exportBtn) exportBtn.addEventListener('click', () => triggerDownload(JSON.stringify(report, null, 2), 'application/json', 'json'));
+  const exportMdBtn = typeof container.querySelector === 'function' ? container.querySelector('#urBtnExportMd') : null;
+  if (exportMdBtn) exportMdBtn.addEventListener('click', () => triggerDownload(buildMarkdownReport(report), 'text/markdown;charset=utf-8', 'md'));
+  const exportHtmlBtn = typeof container.querySelector === 'function' ? container.querySelector('#urBtnExportHtml') : null;
+  if (exportHtmlBtn) exportHtmlBtn.addEventListener('click', () => triggerDownload(buildPrintableHtmlReport(report), 'text/html;charset=utf-8', 'html'));
 }
 
 /**
@@ -1600,6 +1946,17 @@ if (typeof window !== 'undefined') {
   window.fetchAndRenderReport = fetchAndRenderReport;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { renderUnifiedReport, fetchAndRenderReport, sourceReadRequest, workbenchPage, renderAllegationMatrix, renderCorroborationIllusion };
+  module.exports = {
+    renderUnifiedReport,
+    renderScrapeShowcase,
+    renderSocialSignals,
+    fetchAndRenderReport,
+    sourceReadRequest,
+    workbenchPage,
+    renderAllegationMatrix,
+    renderCorroborationIllusion,
+    buildMarkdownReport,
+    buildPrintableHtmlReport,
+  };
 }
 })();

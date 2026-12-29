@@ -590,11 +590,20 @@ class SourcePlanningEngine:
             actions.append(
                 self._action(2, "reddit", "search", query_base, "community_discussion", "SYNDICATED_OR_INDEXED", 4, "Collect public discussion as contextual, non-authoritative evidence.", limitations=["Direct comments are not guaranteed."])
             )
-            # General claim verification directly queries accredited fact-checkers & ClaimReview
-            if "fact_check" in allowed:
-                actions.append(self._action(1, "fact_check", "search", claim, "fact_check_database", "DIRECT_METADATA", 2, "Retrieve publisher-attributed ClaimReview metadata and RSS feeds.", True))
+            # Reserve ClaimReview/fact-check databases for claim verification rather than
+            # displacing entity intelligence channels on specialist workspace scans.
+            is_non_fc_specialist = agent.lower() in {
+                "brandshield", "brandshield_agent",
+                "personal", "personal_watch", "personal_watch_agent",
+                "scout", "scout_agent",
+                "trending", "trending_agent",
+            }
+            if not is_non_fc_specialist:
+                if "fact_check" in allowed:
+                    actions.append(self._action(1, "fact_check", "search", claim, "fact_check_database", "DIRECT_METADATA", 2, "Retrieve publisher-attributed ClaimReview metadata and RSS feeds.", True))
+                if "expanded_sources" in allowed:
+                    actions.append(self._action(1, "expanded_sources", "search", f"factcheck|{claim}", "accredited_fact_checkers", "DIRECT_METADATA", 1, "Search accredited fact-checking repositories and feeds.", True))
             if "expanded_sources" in allowed:
-                actions.append(self._action(1, "expanded_sources", "search", f"factcheck|{claim}", "accredited_fact_checkers", "DIRECT_METADATA", 1, "Search accredited fact-checking repositories and feeds.", True))
                 actions.append(self._action(2, "expanded_sources", "search", f"news_wires|{claim}", "major_news_channels", "SYNDICATED_SUMMARY", 2, "Scrape accredited global and Indian news channels.", True))
 
         # Cross-reference claim against fact-checking databases if explicitly allowed
@@ -617,6 +626,11 @@ class SourcePlanningEngine:
         # Agent objectives adjust priority, not the capability truth contract.
         if agent.lower() in {"trending", "trending_agent"}:
             actions.append(self._action(2, "twitter", "search", claim, "trend_signal", "PROFILE_STATUS_OR_INDEX", 3, "Look for concrete public status URLs and recency signals.", limitations=["Profile metadata and index snippets are not tweet bodies."]))
+            if os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}:
+                if "reddit" in allowed and not any(a.channel == "reddit" for a in actions):
+                    actions.append(self._action(2, "reddit", "search", query_base, "community_discussion", "SYNDICATED_OR_INDEXED", 4, "Collect public Reddit discussion leads without treating them as verified facts.", limitations=["Indexed feed leads do not include full thread comments."]))
+                if "youtube" in allowed and not any(a.channel == "youtube" for a in actions):
+                    actions.append(self._action(2, "youtube", "search", query_base, "video_signal", "VIDEO_METADATA", 4, "Collect public YouTube video metadata and dated feed leads.", limitations=["Video metadata and index snippets are not transcripts."]))
         elif agent.lower() in {"brandshield", "brandshield_agent"}:
             from backend.services.research.specialist_planning import _explicit_tasks
             task_terms = {'COUNTERFEIT': 'counterfeit', 'PHISHING': 'phishing',
@@ -693,6 +707,17 @@ class SourcePlanningEngine:
             actions.insert(0, self._action(1, "rss", "read", topic_feed,
                 "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
                 "Discover dated specialist reporting; qualify topic and acquire original bodies separately."))
+
+        # In opt-in zero-auth local mode, add Reddit, X/Twitter search, and YouTube
+        # search leads across all agents without dropping authoritative channels.
+        if os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}:
+            social_query = query_base or target
+            if "twitter" in allowed and not any(a.channel == "twitter" and a.operation == "search" for a in actions):
+                actions.append(self._action(2, "twitter", "search", social_query, "social_signal", "SYNDICATED_OR_INDEXED", 3, "Collect public X/Twitter feed leads without treating them as verified facts.", limitations=["Indexed feed leads do not include full post bodies."]))
+            if "reddit" in allowed and not any(a.channel == "reddit" and a.operation == "search" for a in actions):
+                actions.append(self._action(2, "reddit", "search", social_query, "community_discussion", "SYNDICATED_OR_INDEXED", 4, "Collect public Reddit discussion leads without treating them as verified facts.", limitations=["Indexed feed leads do not include full thread comments."]))
+            if "youtube" in allowed and not any(a.channel == "youtube" and a.operation == "search" for a in actions):
+                actions.append(self._action(2, "youtube", "search", social_query, "video_signal", "VIDEO_METADATA", 4, "Collect public YouTube video metadata and dated feed leads.", limitations=["Video metadata and index snippets are not transcripts."]))
 
         return [
             action for action in actions
@@ -821,18 +846,30 @@ class SourcePlanningEngine:
         self, actions: Iterable[SourceAction], *, agent: str = "", entity: str = "", claim: str = "",
     ) -> List[SourceAction]:
         from backend.services.research.specialist_planning import specialist_action_priority
+        local_social = os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
+        social_keys_added: Set[str] = set()
         seen: Set[tuple[str, str, str]] = set()
         result: List[SourceAction] = []
+        deferred_social: List[SourceAction] = []
         for action in sorted(actions, key=lambda item: (
                 specialist_action_priority(item, agent=agent, entity=entity, claim=claim), item.stage, item.priority)):
             key = (action.channel, action.operation, action.query.strip().lower())
             if key in seen or not self._is_executable(action.channel, action.operation):
                 continue
             seen.add(key)
-            result.append(action)
-            if len(result) >= self.budget.max_actions:
-                break
-        return result
+            is_local_social = (
+                local_social and action.operation == "search"
+                and action.channel in {"reddit", "twitter", "youtube"}
+                and action.channel not in social_keys_added
+            )
+            if len(result) < self.budget.max_actions:
+                result.append(action)
+                if is_local_social:
+                    social_keys_added.add(action.channel)
+            elif is_local_social:
+                deferred_social.append(action)
+                social_keys_added.add(action.channel)
+        return result + deferred_social
 
     @staticmethod
     def _action(
@@ -842,7 +879,8 @@ class SourcePlanningEngine:
         limitations: Optional[List[str]] = None,
     ) -> SourceAction:
         digest = hashlib.sha1(
-            f"{stage}|{channel}|{operation}|{query}".encode("utf-8")
+            f"{stage}|{channel}|{operation}|{query}".encode("utf-8"),
+            usedforsecurity=False,
         ).hexdigest()[:10]
         return SourceAction(
             action_id=f"spa_{digest}", stage=stage, channel=channel,

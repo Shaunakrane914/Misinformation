@@ -2,829 +2,90 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Analysis Capabilities &amp; Domain Modules — Aegis Protocol</title>
-  <meta name="description" content="Overview of specialized analysis modules for financial markets, viral claims, brand integrity, and public identity signals.">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Agent directory · Aegis Protocol</title>
+  <meta name="description" content="Choose a topic, company, brand, statement or claim to investigate. Compare the questions and evidence each Aegis agent handles.">
   <link rel="stylesheet" href="aegis-theme.css">
-  <style>
-    /* ── Agents Console Master Layout ── */
-    .agents-console-container {
-      max-width: 1400px;
-      margin: 0 auto 80px;
-      padding: 96px 32px 40px;
-      position: relative;
-      z-index: 2;
-    }
-
-    /* Top Telemetry Ribbon */
-    .telemetry-ribbon {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      background: rgba(7, 9, 14, 0.85);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 18px;
-      margin-bottom: 24px;
-      font-family: var(--font-mono);
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      overflow-x: auto;
-      white-space: nowrap;
-      backdrop-filter: blur(16px);
-    }
-    .telemetry-ribbon-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .telemetry-ribbon-item strong {
-      color: #fff;
-    }
-    .telemetry-divider {
-      color: var(--border-hover);
-      user-select: none;
-    }
-
-    /* Filter Controls */
-    .agent-filter-bar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 32px;
-      flex-wrap: wrap;
-    }
-    .agent-filter-btn {
-      background: rgba(13, 17, 26, 0.8);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 18px;
-      font-family: var(--font-mono);
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-dim);
-      cursor: pointer;
-      transition: all 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .agent-filter-btn:hover {
-      border-color: rgba(255, 255, 255, 0.25);
-      color: #fff;
-    }
-    .agent-filter-btn.active {
-      background: rgba(0, 229, 255, 0.1);
-      border-color: var(--accent);
-      color: var(--accent);
-      box-shadow: 0 0 16px rgba(0, 229, 255, 0.12);
-    }
-
-    /* ── Spacious 4-Card Responsive Grid ── */
-    .agents-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 28px;
-    }
-
-    /* ── Individual Autonomous Agent Card ── */
-    .agent-card {
-      background: linear-gradient(145deg, rgba(13, 17, 26, 0.95) 0%, rgba(8, 10, 16, 0.98) 100%);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 32px;
-      backdrop-filter: blur(20px);
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 24px;
-      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    }
-    .agent-card:hover {
-      transform: translateY(-4px);
-      border-color: var(--card-accent, rgba(0, 229, 255, 0.4));
-      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 32px var(--card-glow, rgba(0, 229, 255, 0.15));
-    }
-    .agent-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, transparent, var(--card-accent, var(--accent)), transparent);
-      opacity: 0.9;
-    }
-
-    /* Card Top Bar */
-    .agent-card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .agent-icon-badge-group {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-    .agent-avatar-icon {
-      width: 52px;
-      height: 52px;
-      border-radius: 14px;
-      background: var(--card-icon-bg, rgba(0, 229, 255, 0.1));
-      border: 1px solid var(--card-accent, var(--accent));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--card-accent, var(--accent));
-      flex-shrink: 0;
-      box-shadow: 0 0 18px var(--card-glow, rgba(0, 229, 255, 0.2));
-    }
-    .agent-designation {
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      color: var(--card-accent, #fff);
-      text-transform: uppercase;
-      margin-bottom: 2px;
-    }
-    .agent-status-indicator {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: 20px;
-      background: rgba(16, 185, 129, 0.08);
-      border: 1px solid rgba(16, 185, 129, 0.28);
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: var(--emerald);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .agent-pulse-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 8px var(--emerald);
-      animation: pulse-dot 2s infinite ease-in-out;
-    }
-    @keyframes pulse-dot {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
-    }
-
-    /* Headings & Descriptions */
-    .agent-name {
-      font-size: 1.65rem;
-      font-weight: 800;
-      color: #fff;
-      letter-spacing: -0.02em;
-      margin: 10px 0 4px;
-    }
-    .agent-role-subtitle {
-      font-size: 0.86rem;
-      font-weight: 600;
-      color: var(--card-accent, var(--accent));
-      font-family: var(--font-mono);
-      margin-bottom: 12px;
-    }
-    .agent-mission {
-      font-size: 0.92rem;
-      color: var(--text-muted);
-      line-height: 1.6;
-      margin-bottom: 18px;
-    }
-
-    /* Capabilities Box */
-    .agent-capabilities-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-bottom: 20px;
-      background: rgba(5, 7, 12, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 14px;
-      padding: 16px 18px;
-    }
-    .agent-cap-item {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      font-size: 0.84rem;
-      color: #cbd5e1;
-      line-height: 1.45;
-    }
-    .agent-cap-bullet {
-      color: var(--card-accent, var(--accent));
-      flex-shrink: 0;
-      font-weight: bold;
-      margin-top: 1px;
-    }
-
-    /* Data Feeds Row */
-    .agent-feeds-label {
-      font-family: var(--font-mono);
-      font-size: 0.68rem;
-      color: var(--text-dim);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      margin-bottom: 8px;
-    }
-    .agent-feeds-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 18px;
-    }
-    .agent-feed-tag {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      padding: 4px 10px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      color: #cbd5e1;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    /* Best For & Tech Details */
-    .agent-best-for {
-      font-size: 0.82rem;
-      color: #cbd5e1;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      border-radius: 8px;
-      padding: 8px 12px;
-      margin-bottom: 16px;
-      line-height: 1.5;
-    }
-    .agent-best-for strong {
-      color: #fff;
-    }
-    .agent-tech-details {
-      margin-top: 6px;
-      margin-bottom: 18px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 8px;
-      padding: 10px 14px;
-      background: rgba(5, 7, 12, 0.5);
-    }
-    .agent-tech-details summary {
-      cursor: pointer;
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: var(--card-accent, var(--accent));
-      user-select: none;
-      font-weight: 600;
-    }
-    .agent-tech-details summary:hover {
-      text-decoration: underline;
-    }
-    .agent-tech-content {
-      margin-top: 8px;
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      line-height: 1.5;
-    }
-
-    /* ── Prominent Launch Agent Button ── */
-    .agent-launch-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      width: 100%;
-      padding: 15px 24px;
-      background: var(--card-btn-bg, linear-gradient(135deg, var(--card-accent) 0%, rgba(0, 229, 255, 0.8) 100%));
-      color: var(--card-btn-color, #000);
-      font-family: var(--font-main);
-      font-size: 0.96rem;
-      font-weight: 800;
-      letter-spacing: -0.01em;
-      border-radius: 12px;
-      text-decoration: none;
-      box-shadow: 0 4px 22px var(--card-glow, rgba(0, 229, 255, 0.3));
-      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-      border: none;
-      cursor: pointer;
-    }
-    .agent-launch-btn:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 30px var(--card-glow, rgba(0, 229, 255, 0.45));
-      filter: brightness(1.1);
-      color: var(--card-btn-color, #000);
-    }
-    .agent-launch-btn .launch-arrow {
-      transition: transform 0.2s ease;
-      font-size: 1.15rem;
-      line-height: 1;
-    }
-    .agent-launch-btn:hover .launch-arrow {
-      transform: translateX(5px);
-    }
-
-    /* Card Bottom Footer */
-    .agent-card-bottom {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-top: 14px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      color: var(--text-dim);
-    }
-    .agent-card-bottom a {
-      color: var(--card-accent, var(--accent));
-      text-decoration: none;
-      font-weight: 600;
-      transition: color 0.15s;
-    }
-    .agent-card-bottom a:hover {
-      text-decoration: underline;
-    }
-
-    @media (max-width: 980px) {
-      .agents-grid {
-        grid-template-columns: 1fr;
-      }
-      .agents-console-container {
-        padding-left: 20px;
-        padding-right: 20px;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
-  <script>window.AEGIS_ACTIVE='agents';</script>
   <script src="aegis-nav.js"></script>
-
-  <div class="agents-console-container">
-    
-    <!-- Top Telemetry Ribbon -->
-    <div class="telemetry-ribbon ae-reveal">
-      <div class="telemetry-ribbon-item">
-        <span class="agent-pulse-dot"></span>
-        <span>AEGIS DOMAIN MODULES</span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>FINANCIAL: <strong style="color:var(--cyan);">SCOUT</strong></span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>TRENDS: <strong style="color:#f472b6;">TRENDING</strong></span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>BRAND: <strong style="color:var(--emerald);">BRANDSHIELD</strong></span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>PROFILES: <strong style="color:#a855f7;">PERSONAL WATCH</strong></span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>CASES: <strong style="color:#818cf8;">INVESTIGATOR</strong></span>
-      </div>
-      <span class="telemetry-divider">│</span>
-      <div class="telemetry-ribbon-item">
-        <span>RESEARCH: <strong style="color:#38bdf8;">RESEARCH</strong></span>
-      </div>
+  <main id="main-content" class="ed-directory">
+    <div class="ed-intro">
+      <p class="ed-section">Agent directory</p>
+      <h1>Choose an <em>agent.</em></h1>
+      <p>Search by name or by what you want to check. Open a row to see the inputs and limits.</p>
+      <label for="agentFilter" class="ed-search"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="agentFilter" type="search" aria-label="Find an agent" placeholder="Try filings, speech or reviews">
+      </label>
+      <p class="ed-help">Already have a statement? <a href="submit.html">Check a claim ↗</a></p>
     </div>
-
-    <!-- Header Section -->
-    <div class="ae-reveal" style="margin-bottom:28px;">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;margin-bottom:6px;">// ANALYSIS CAPABILITIES &amp; DOMAIN MODULES</div>
-      <h1 style="font-size:clamp(2rem, 3.8vw, 3rem);font-weight:800;letter-spacing:-0.03em;color:#fff;margin-bottom:8px;">
-        How Aegis Investigates Across Domains
-      </h1>
-      <p style="color:var(--text-muted);font-size:0.98rem;max-width:780px;line-height:1.65;margin:0;">
-        Specialized analysis modules tailored for financial equities, viral trends, brand protection, profile monitoring, case investigations, and open scientific inquiry.
-      </p>
+    <div class="ed-catalog">
+      <p role="status" id="agentCount">6 agents</p>
+      <article data-topic="social news viral culture trends region">
+        <details><summary><span>01</span><div><h2 class="agent-name">Trending</h2>Follow a topic</div></summary>
+          <p>Enter a topic or switch to discovery to explore a region. Compare dated coverage and repeated reporting. The earliest source found may be later than the original.</p>
+          <p><b>Example</b> &nbsp; Which reports mention a new metro line?</p>
+        </details>
+        <a href="trending-agent.html" aria-label="Open Trending">Open ↗</a>
+      </article>
+      <article data-topic="financial equities market stock business finance">
+        <details><summary><span>02</span><div><h2 class="agent-name">Scout</h2>Research a company</div></summary>
+          <p>Start with a company name or ticker. Compare public reporting with filings and exchange statements when available. A price change alone cannot establish a cause.</p>
+          <p><b>Example</b> &nbsp; Did a filing confirm the acquisition?</p>
+        </details>
+        <a href="scout-agent.html" aria-label="Open Scout">Open ↗</a>
+      </article>
+      <article data-topic="entity marketplace monitoring risk incident counterfeit">
+        <details><summary><span>03</span><div><h2 class="agent-name">BrandShield</h2>Investigate a brand</div></summary>
+          <p>Enter a brand or product. Compare complaints, reviews, seller names and company responses. Similar wording alone cannot establish coordination.</p>
+          <p><b>Example</b> &nbsp; Which products did the recall cover?</p>
+        </details>
+        <a href="brandshield-agent.html" aria-label="Open BrandShield">Open ↗</a>
+      </article>
+      <article data-topic="vip identity speech profile person people creator impersonation">
+        <details><summary><span>04</span><div><h2 class="agent-name">Personal Watch</h2>Check a public statement</div></summary>
+          <p>Enter a public figure’s name. Review attributed words and the available context. A matching name in a report is insufficient to verify a speaker.</p>
+          <p><b>Example</b> &nbsp; Who was quoted in yesterday’s interview?</p>
+        </details>
+        <a href="personal-watch-agent.html" aria-label="Open Personal Watch">Open ↗</a>
+      </article>
+      <article data-topic="case facts factual verify">
+        <details><summary><span>05</span><div><h2 class="agent-name">Investigator</h2>Prepare a claim for review</div></summary>
+          <p>Write the exact statement or case question. The claim verification form opens with your text for review. A finding depends on the evidence retrieved.</p>
+          <p><b>Example</b> &nbsp; Did the city approve the proposal on Friday?</p>
+        </details>
+        <a href="investigator-agent.html" aria-label="Open Investigator">Open ↗</a>
+      </article>
+      <article data-topic="trace citations fact check sources verification">
+        <details><summary><span>06</span><div><h2 class="agent-name">Source Research</h2>Find sources for a claim</div></summary>
+          <p>Give a specific factual claim. This opens claim verification, where you can add a source URL and inspect any returned passages. Open-ended queries require a more specific statement.</p>
+          <p><b>Example</b> &nbsp; Which notice gives the new opening date?</p>
+        </details>
+        <a href="research-agent.html" aria-label="Open Source Research">Open ↗</a>
+      </article>
+      <button type="button" id="clearAgents" hidden>Clear search</button>
     </div>
-
-    <!-- Filter Control Bar -->
-    <div class="agent-filter-bar ae-reveal">
-      <button type="button" class="agent-filter-btn active" onclick="filterAgents('all', this)">
-        <span>All Modules (6)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('financial', this)">
-        <span>Financial (Scout)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('social', this)">
-        <span>Trends (Trending)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('brand', this)">
-        <span>Brand (BrandShield)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('vip', this)">
-        <span>Profiles (Personal Watch)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('investigation', this)">
-        <span>Cases (Investigator)</span>
-      </button>
-      <button type="button" class="agent-filter-btn" onclick="filterAgents('research', this)">
-        <span>Research (Research)</span>
-      </button>
-    </div>
-
-    <!-- ── 6 DEDICATED AGENT WORKBENCHES ── -->
-    <div class="agents-grid ae-reveal" id="agentsDeck">
-      
-      <!-- CARD 01: SCOUT AGENT -->
-      <div class="agent-card" data-category="financial" style="--card-accent:#00e5ff;--card-glow:rgba(0,229,255,0.2);--card-icon-bg:rgba(0,229,255,0.1);--card-btn-bg:linear-gradient(135deg, #00e5ff 0%, #0284c7 100%);--card-btn-color:#000;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 3v18h18"/>
-                  <path d="m19 9-5 5-4-4-3 3"/>
-                  <circle cx="19" cy="9" r="2" fill="currentColor"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Financial Markets &amp; Filings</div>
-                <div class="agent-name">Scout Agent</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot"></span>
-              <span>Available &bull; On Demand</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Discovers emerging financial discussions, analyzes unusual price volatility, and cross-references market rumors against statutory regulatory filings.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> Tracking market rumors, abnormal trading volatility, and corroborating corporate announcements with SEC filings.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">&#9650; Financial Market Quotes</span>
-            <span class="agent-feed-tag">&#9670; SEC EDGAR Filings</span>
-            <span class="agent-feed-tag">&#9632; Corporate Press Wires</span>
-            <span class="agent-feed-tag">&#9679; Financial Forums</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Measures volume and return deviations as standard deviations (Z-scores) from recent baselines. Cross-checks entity mentions against verified SEC CIK registries and corporate 8-K/10-Q filing indexes.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="scout-agent.html" class="agent-launch-btn">
-            <span>Open Scout Agent</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/scout/analyze</code></span>
-            <a href="scout-agent.html">Open Console &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 02: TRENDING AGENT -->
-      <div class="agent-card" data-category="social" style="--card-accent:#f472b6;--card-glow:rgba(244,114,182,0.2);--card-icon-bg:rgba(244,114,182,0.1);--card-btn-bg:linear-gradient(135deg, #f472b6 0%, #db2777 100%);--card-btn-color:#000;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Emerging Topics &amp; Signals</div>
-                <div class="agent-name">Trending Agent</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot"></span>
-              <span>Available &bull; On Demand</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Tracks discussion velocity and volume acceleration across public channels to surface emerging narratives before they consolidate.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> Early observation of rapidly spreading topics, discussion velocity comparisons, and multi-channel rumor discovery.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">&#9650; Public News RSS Syndication</span>
-            <span class="agent-feed-tag">&#9670; Public Forum Streams</span>
-            <span class="agent-feed-tag">&#9632; Multi-Channel Feeds</span>
-            <span class="agent-feed-tag">&#9679; Historical Volume Baselines</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Calculates velocity relative to 7-day trailing moving averages. Separates volume detection from claim verification, clustering posts by semantic similarity to identify synchronized repetition.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="trending-agent.html" class="agent-launch-btn">
-            <span>Open Trending Agent</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/trending/scan</code></span>
-            <a href="trending-agent.html">Open Console &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 03: BRANDSHIELD AGENT -->
-      <div class="agent-card" data-category="brand" style="--card-accent:#10b981;--card-glow:rgba(16,185,129,0.2);--card-icon-bg:rgba(16,185,129,0.1);--card-btn-bg:linear-gradient(135deg, #10b981 0%, #059669 100%);--card-btn-color:#000;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                  <path d="m9 12 2 2 4-4"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Brand &amp; Entity Monitoring</div>
-                <div class="agent-name">BrandShield Agent</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot"></span>
-              <span>Available &bull; On Demand</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Screens marketplace product listings, customer reviews, and domain registrations for duplicate content and potential impersonation patterns.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> Brand impersonation screening, duplicate review detection, and lookalike domain evaluation.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">&#9650; Public Search Feeds</span>
-            <span class="agent-feed-tag">&#9670; Marketplace Catalogs</span>
-            <span class="agent-feed-tag">&#9632; Consumer Review Outlets</span>
-            <span class="agent-feed-tag">&#9679; Domain Registries</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Applies text similarity heuristics (n-gram overlap, burst timing) across review corpora and evaluates edit-distance strings for domain typosquatting detection. Distinguishes observed similarity from proven coordinated campaigns.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="brandshield-agent.html" class="agent-launch-btn">
-            <span>Open BrandShield Agent</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/brandshield/scan</code></span>
-            <a href="brandshield-agent.html">Open Console &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 04: PERSONAL WATCH AGENT -->
-      <div class="agent-card" data-category="vip" style="--card-accent:#a855f7;--card-glow:rgba(168,85,247,0.2);--card-icon-bg:rgba(168,85,247,0.1);--card-btn-bg:linear-gradient(135deg, #a855f7 0%, #7c3aed 100%);--card-btn-color:#fff;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-                  <circle cx="12" cy="7" r="4"/>
-                  <path d="M22 11c0 2.21-1.79 4-4 4"/>
-                  <path d="M2 11c0 2.21 1.79 4 4 4"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Public Mentions &amp; Identity</div>
-                <div class="agent-name">Personal Watch Agent</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot" style="background:#a855f7;box-shadow:0 0 8px #a855f7;"></span>
-              <span>Available &bull; On Demand</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Monitors public statements, verifies purported quotes against official transcripts, and checks for impersonation accounts across public channels.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> Quote verification, executive or public figure impersonation checks, and public allegation corroboration.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">&#9650; Public Social Channels</span>
-            <span class="agent-feed-tag">&#9670; News Wire Transcripts</span>
-            <span class="agent-feed-tag">&#9632; Official Public Statements</span>
-            <span class="agent-feed-tag">&#9679; Fact-Checking Archives</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Performs string normalization and fuzzy attribution across verified speech transcripts and press releases. Avoids claiming someone is 'cleared' when insufficient data exists.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="personal-watch-agent.html" class="agent-launch-btn">
-            <span>Open Personal Watch Agent</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/personal/scan</code></span>
-            <a href="personal-watch-agent.html">Open Console &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 05: INVESTIGATOR AGENT -->
-      <div class="agent-card" data-category="investigation" style="--card-accent:#818cf8;--card-glow:rgba(129,140,248,0.2);--card-icon-bg:rgba(129,140,248,0.1);--card-btn-bg:linear-gradient(135deg, #818cf8 0%, #6366f1 100%);--card-btn-color:#fff;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                  <polyline points="14 2 14 8 20 8"/>
-                  <line x1="16" y1="13" x2="8" y2="13"/>
-                  <line x1="16" y1="17" x2="8" y2="17"/>
-                  <polyline points="10 9 9 9 8 9"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Case Evidence &amp; Provenance</div>
-                <div class="agent-name">Investigator Agent</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot" style="background:#818cf8;box-shadow:0 0 8px #818cf8;"></span>
-              <span>Available &bull; On Demand</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Conducts structured claim investigations: breaks down assertions, maps evidence chronologically, separates verified facts from gaps, and tests source independence.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> In-depth claim dossiers, multi-source corroboration, evidence sequence tracing, and provenance graph analysis.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">&#9650; Statutory Registries</span>
-            <span class="agent-feed-tag">&#9670; Independent Wire Desks</span>
-            <span class="agent-feed-tag">&#9632; Discussion Timelines</span>
-            <span class="agent-feed-tag">&#9679; Primary Excerpt Archive</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Constructs DAG-based evidence graphs, extracts temporal contradictions, and identifies syndication lineage to prevent circular reporting from inflating confidence.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="investigator-agent.html" class="agent-launch-btn">
-            <span>Open Investigator Agent</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/claims/verify</code></span>
-            <a href="investigator-agent.html">Open Console &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 06: SOURCE RESEARCH ENTRY -->
-      <div class="agent-card" data-category="research" style="--card-accent:#38bdf8;--card-glow:rgba(56,189,248,0.2);--card-icon-bg:rgba(56,189,248,0.1);--card-btn-bg:linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);--card-btn-color:#000;">
-        <div>
-          <div class="agent-card-top">
-            <div class="agent-icon-badge-group">
-              <div class="agent-avatar-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="2" y1="12" x2="22" y2="12"/>
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-                </svg>
-              </div>
-              <div>
-                <div class="agent-designation">Claim research entry</div>
-                <div class="agent-name">Source Research</div>
-              </div>
-            </div>
-            <div class="agent-status-indicator">
-              <span class="agent-pulse-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
-              <span>Claim workflow</span>
-            </div>
-          </div>
-
-          <p class="agent-mission">
-            Start an evidence-backed review of a specific factual claim. The research component is part of claim verification; a standalone open-ended research API is not available.
-          </p>
-
-          <div class="agent-best-for">
-            <strong>Best for:</strong> Claims that need retrieved sources, explicit uncertainty, and inspectable passages.
-          </div>
-
-          <div class="agent-feeds-label">Sources &amp; Inputs</div>
-          <div class="agent-feeds-tags">
-            <span class="agent-feed-tag">Source coverage varies by run</span>
-            <span class="agent-feed-tag">Unavailable providers disclosed</span>
-          </div>
-
-          <details class="agent-tech-details">
-            <summary>Technical details</summary>
-            <div class="agent-tech-content">
-              Opens the existing claim verification workspace. It does not independently generate findings, citations, or a reading list in the browser.
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <a href="research-agent.html" class="agent-launch-btn">
-            <span>Open Claim Research</span>
-            <span class="launch-arrow">&rarr;</span>
-          </a>
-          <div class="agent-card-bottom">
-            <span>API: <code>POST /api/claims/verify</code></span>
-            <a href="research-agent.html">Open Entry &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-    </div>
-
-  </div>
-
-  <footer class="ae-footer">
-    <div>
-      <div style="font-weight:700;color:#fff;font-size:0.95rem;margin-bottom:2px;">Aegis Protocol</div>
-      <div style="font-size:0.75rem;color:var(--text-dim);">Evidence-Based Misinformation Investigation System &copy; 2026</div>
-    </div>
-    <div style="display:flex;gap:18px;font-size:0.8rem;">
-      <a href="index.html" style="color:var(--text-muted);text-decoration:none;">Home</a>
-      <a href="submit.html" style="color:var(--accent);text-decoration:none;">Verify a Claim</a>
-      <a href="trending-agent.html" style="color:var(--text-muted);text-decoration:none;">What's Trending</a>
-      <a href="scout-agent.html" style="color:var(--text-muted);text-decoration:none;">Investigate Company</a>
-      <a href="dashboard.html" style="color:var(--text-muted);text-decoration:none;">Dashboard</a>
-    </div>
-  </footer>
-
+  </main>
   <script>
-    // Category Filter Handler
-    function filterAgents(cat, btn) {
-      document.querySelectorAll('.agent-filter-btn').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-
-      const cards = document.querySelectorAll('.agent-card');
-      cards.forEach(card => {
-        if (cat === 'all' || card.getAttribute('data-category') === cat) {
-          card.style.display = 'flex';
-        } else {
-          card.style.display = 'none';
-        }
-      });
+    const filter = document.getElementById('agentFilter');
+    const reset = document.getElementById('clearAgents');
+    const choices = [...document.querySelectorAll('.ed-catalog article')];
+    function updateList(){
+      const terms = filter.value.trim().toLowerCase().split(/\s+/);
+      let count = 0;
+      for (const row of choices){
+        const words = (row.dataset.topic+' '+row.textContent).toLowerCase();
+        row.hidden = !terms.every(term => words.includes(term));
+        if(!row.hidden) count++;
+      }
+      reset.hidden = !filter.value;
+      document.getElementById('agentCount').textContent = count ? count + (count === 1 ? ' agent' : ' agents') : 'No matching agents';
     }
+    filter.addEventListener('input', updateList);
+    reset.onclick = () => {filter.value = '';updateList();filter.focus()};
+    window.addEventListener('pageshow', updateList);
   </script>
 </body>
 </html>

@@ -293,7 +293,7 @@ class PersonalWatchAgent:
             # Personal Watch 2.0 Intelligence Dossier
             "subject": subject_info,
             "scan_metadata": {
-                "scan_id": f"pw_scan_{hashlib.md5(f'{subject_name}:{time.time()}'.encode()).hexdigest()[:8]}",
+                "scan_id": f"pw_scan_{hashlib.md5(f'{subject_name}:{time.time()}'.encode(), usedforsecurity=False).hexdigest()[:8]}",
                 "scanned_at": utcnow_iso(),
                 "duration_seconds": scan_duration_s,
                 "ai_enrichment_active": synthesis.get("ai_enrichment_active", False)
@@ -315,6 +315,8 @@ class PersonalWatchAgent:
             "evidence": evidence_list,
             "dossiers": dossiers,
             "findings": [f.to_dict() if hasattr(f, "to_dict") else f for f in self._last_research_res.findings] if getattr(self, "_last_research_res", None) else [],
+            "social_signals": __import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(getattr(self, "_last_research_res", None)),
+            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(getattr(self, "_last_research_res", None), target=subject_name, domain="personal", social_signals=__import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(getattr(self, "_last_research_res", None))) if getattr(self, "_last_research_res", None) is not None else None,
             "contradictions": [c.to_dict() if hasattr(c, "to_dict") else c for c in self._last_research_res.contradictions] if getattr(self, "_last_research_res", None) else [],
             "deep_research_trace": retrieval_plan_info.get("trace", {}),
             "research_corpus": getattr(self._last_research_res, "research_corpus", {}) if self._last_research_res else {},

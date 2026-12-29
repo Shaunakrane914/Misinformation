@@ -185,8 +185,11 @@ def build_specialist_harvest_plan(request, source_plan):
     agent = str(getattr(request, "agent_name", "")).casefold()
     personal = domain in {"personal", "personal_watch"} or agent in {"personal", "personal_watch", "personal_watch_agent"}
     brand = domain == "brand" or agent in {"brandshield", "brandshield_agent"}
+    import os
+    local_social = os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
+    optional_limit = 3 if local_social else 2
     diagnostics = {"basis": _BASIS, "requested_tasks": [], "selected": [], "skipped": [],
-                   "core_limit": 6, "optional_limit": 2, "selected_core_count": 0,
+                   "core_limit": 6, "optional_limit": optional_limit, "selected_core_count": 0,
                    "selected_optional_count": 0, "network_calls": 0}
     if not (personal or brand):
         diagnostics["status"] = "NOT_SPECIALIST_DOMAIN"
@@ -255,7 +258,8 @@ def build_specialist_harvest_plan(request, source_plan):
             skip(action.action_id, "OUTSIDE_SOURCE_PLAN_CHANNEL_BUDGET", action.source_category)
     total_limit = max(0, source_plan.budget.max_actions)
     chosen_core = _balanced(core, min(6, total_limit))
-    chosen_optional = _balanced(optional, min(2, max(0, total_limit - len(chosen_core))))
+    cap = optional_limit if local_social else min(optional_limit, max(0, total_limit - len(chosen_core)))
+    chosen_optional = _balanced(optional, cap)
     selected = chosen_core + chosen_optional
     chosen_ids = {row["source_plan_action_id"] for row in selected}
     for row in core + optional:

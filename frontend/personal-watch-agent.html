@@ -28,17 +28,8 @@
       height: 1px;
       background: linear-gradient(90deg, transparent, rgba(6, 182, 212, 0.4), transparent);
     }
-    .agent-tag {
-      display: inline-flex; align-items: center; gap: 8px;
-      background: rgba(6, 182, 212, 0.12); border: 1px solid rgba(6, 182, 212, 0.35);
-      color: #a5f3fc; padding: 5px 14px 5px 10px; border-radius: 100px;
-      font-size: 0.72rem; font-weight: 700; font-family: var(--font-mono);
-      letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 20px;
-    }
-    .agent-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 10px #06b6d4; animation: blink 1.5s ease-in-out infinite; }
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
     .agent-hero h1 { font-size: clamp(2.2rem, 4vw, 3.2rem); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 14px; line-height: 1.15; }
-    .agent-hero h1 span { color: #06b6d4; text-shadow: 0 0 30px rgba(6, 182, 212, 0.3); }
+    .agent-hero h1 span { color: #06b6d4; }
     .agent-hero p { font-size: 1rem; color: var(--text-muted); max-width: 680px; line-height: 1.7; margin-bottom: 28px; }
 
     /* Truthful Telemetry Ribbon */
@@ -54,7 +45,7 @@
     }
     .tel-cell:last-child { border-right: none; }
     .tel-val { font-family: var(--font-mono); font-size: 0.95rem; font-weight: 700; color: #a5f3fc; }
-    .tel-key { font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-dim); letter-spacing: 0.08em; text-transform: uppercase; }
+    .tel-key { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim); letter-spacing: 0.05em; text-transform: uppercase; }
 
     .agent-body { max-width: 1240px; margin: 0 auto; padding: 40px 32px 80px; }
 
@@ -69,14 +60,14 @@
       border-radius: 12px; color: var(--text); font-family: var(--font-main); font-size: 0.95rem;
       padding: 14px 18px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
     }
-    #personInput:focus { border-color: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.15); }
+    #personInput:focus { border-color: #06b6d4; outline: 2px solid rgba(6, 182, 212, 0.35); outline-offset: 1px; }
     #scanBtn {
-      padding: 14px 28px; background: linear-gradient(135deg, #06b6d4, #0891b2); color: #fff;
+      padding: 14px 28px; background: #0891b2; color: #fff;
       border: none; border-radius: 12px; font-weight: 700; font-size: 0.92rem; cursor: pointer;
       font-family: var(--font-main); transition: all 0.18s var(--ease-spring);
-      display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);
+      display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     }
-    #scanBtn:hover { transform: translateY(-1px); box-shadow: 0 6px 22px rgba(6, 182, 212, 0.5); }
+    #scanBtn:hover { transform: translateY(-1px); background: #0e7490; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
     #scanBtn:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .preset-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
@@ -149,9 +140,9 @@
       padding: 22px; margin-bottom: 16px; transition: all 0.2s ease;
       position: relative; overflow: hidden;
     }
-    .threat-card.critical, .threat-card.high { border-left: 4px solid var(--rose); background: linear-gradient(90deg, rgba(244, 63, 94, 0.07) 0%, var(--surface) 100%); }
-    .threat-card.medium { border-left: 4px solid #fbbf24; background: linear-gradient(90deg, rgba(251, 191, 36, 0.06) 0%, var(--surface) 100%); }
-    .threat-card.low { border-left: 4px solid var(--emerald); }
+    .threat-card.critical, .threat-card.high { border-color: rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.06); }
+    .threat-card.medium { border-color: rgba(251, 191, 36, 0.42); background: rgba(251, 191, 36, 0.05); }
+    .threat-card.low { border-color: rgba(16, 185, 129, 0.38); }
 
     .threat-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
     .threat-type-badge {
@@ -185,7 +176,7 @@
     .modal-content {
       background: #0a0d14; border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 18px;
       max-width: 820px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 32px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(6, 182, 212, 0.15);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
       position: relative;
     }
     .modal-close {
@@ -248,17 +239,18 @@
       .agent-body { padding: 28px 18px 60px; }
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
-  <script>window.AEGIS_ACTIVE='agents';</script>
+  <script>window.AEGIS_ACTIVE='identity';</script>
   <script src="aegis-nav.js"></script>
 
   <div class="ae-page">
     <main id="main-content">
     <div class="agent-hero ae-reveal">
-      <div class="agent-tag"><span class="dot"></span>Personal Watch Agent &bull; Public Signal Verification</div>
-      <h1>Personal Watch <span>Agent</span></h1>
-      <p>Public signal monitoring and claim verification for individuals, executives, and public figures. Screens for impersonations, misleading claims, and unauthorized statements with source attribution.</p>
+      <h1>Check a public <span>statement.</span></h1>
+      <p>Look up a public figure, compare attributed quotes and inspect the context behind a reported statement.</p>
 
       <!-- Real Runtime Telemetry Ribbon -->
       <div class="tel-ribbon">
@@ -324,9 +316,9 @@
       <section class="agent-guide ae-reveal" id="personalInitialGuide" aria-label="How Personal Watch evaluates public claims" style="--agent-accent:#64dce8;">
         <div class="agent-guide-heading"><h2>Protect identity without assuming it</h2><p>Only public evidence is in scope; a matching handle is not authentication.</p></div>
         <div class="agent-guide-grid">
-          <div class="agent-guide-card"><span class="step">01 / ATTRIBUTION</span><h3>Find the original statement</h3><p>Compare a circulating quote or post with attributable public records and preserve its original context.</p></div>
-          <div class="agent-guide-card"><span class="step">02 / IMITATION</span><h3>Inspect identity signals</h3><p>Lookalike names and accounts require independent checks before calling them impersonation.</p></div>
-          <div class="agent-guide-card"><span class="step">03 / PRIVACY</span><h3>Disclose limits</h3><p>Unavailable platforms and unverified handles remain explicit; private accounts and sensitive details are out of scope.</p></div>
+          <div class="agent-guide-card"><h3>Find the original statement</h3><p>Compare a circulating quote or post with attributable public records and preserve its original context.</p></div>
+          <div class="agent-guide-card"><h3>Inspect identity signals</h3><p>Lookalike names and accounts require independent checks before calling them impersonation.</p></div>
+          <div class="agent-guide-card"><h3>Disclose limits</h3><p>Unavailable platforms and unverified handles remain explicit; private accounts and sensitive details are out of scope.</p></div>
         </div>
       </section>
 
@@ -440,6 +432,7 @@
       try {
         const data = await window.AegisResearch.run('/api/personal/scan', payload, activeProgressBar);
         currentData = data;
+        window.openAegisReader?.(data,'person',name);
         renderDashboard(data);
         if (activeProgressBar) activeProgressBar.finish();
       } catch (error) {
@@ -548,7 +541,7 @@
                     <span style="font-weight:600;color:#fff;">${escapeHtml(t.title)}</span>
                     <span class="ae-badge ${t.risk_level === 'HIGH' ? 'ae-badge-red' : 'ae-badge-blue'}" style="font-size:0.65rem;">${escapeHtml(t.type || 'SIGNAL')}</span>
                   </div>
-                  <button class="aegis-open-src-btn" style="padding:3px 8px;font-size:0.72rem;" onclick="openDossierModal(${idx})">
+                  <button type="button" class="aegis-open-src-btn" style="padding:3px 8px;font-size:0.72rem;" onclick="openDossier(${idx})">
                     Open Dossier ↗
                   </button>
                 </div>
@@ -1001,7 +994,6 @@
         const inp = document.getElementById('personInput');
         if (inp) {
           inp.value = q;
-          triggerScan();
         }
       }
     });

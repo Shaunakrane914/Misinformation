@@ -14,7 +14,16 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
 
-_CORRECTION_PATTERN = re.compile(r"\b(?:correction|editor['’]s note|updated on)\b", re.I)
+try:
+    import lxml  # noqa: F401
+    _BS_PARSER = "lxml"
+except ImportError:
+    _BS_PARSER = "html.parser"
+
+_CORRECTION_PATTERN = re.compile(
+    r"\b(?:correction|editor['’]s note|updated on|retracted|retraction|withdrawn|clarification|corrigendum|erratum)\b",
+    re.I,
+)
 _DECLARED_FIELDS = ("@type", "headline", "datePublished", "dateModified", "description")
 _ARTICLE_TYPES = {"Article", "NewsArticle", "ReportageNewsArticle", "AnalysisNewsArticle", "BlogPosting", "ScholarlyArticle"}
 
@@ -117,7 +126,7 @@ def _semantic_root(soup):
         return articles[0], "article"
     # Common static publishing containers are structural observations. Require
     # a unique container with paragraphs so a list of story cards cannot win.
-    containers = (main or soup).select('.article-body, .article-content, .story-body, .story-content, .story-main-content, .entry-content, .post-content, .field--name-body, .artText, .article_body, .storyContent, .articleWrap')
+    containers = (main or soup).select('.article-body, .article-content, .story-body, .story-content, .story-main-content, .entry-content, .post-content, .field--name-body, .artText, .article_body, .storyContent, .articleWrap, #contentdata, .content_wrapper, .article_content, .story_detail, .entry-body, .td-post-content, .article-txt, .art-content')
     containers = [node for node in containers if len(node.find_all("p")) >= 2]
     containers = [node for node in containers if not any(parent in containers for parent in node.parents)]
     if len(containers) == 1:
@@ -146,7 +155,7 @@ def extract_readable_page(soup) -> dict:
     from bs4 import BeautifulSoup
 
     declarations = _declared_json_ld(soup)
-    original = BeautifulSoup(str(soup), "html.parser")
+    original = BeautifulSoup(str(soup), _BS_PARSER)
     for node in original.select("script, style, noscript, template"):
         node.decompose()
     raw = " ".join(original.stripped_strings)
@@ -158,6 +167,11 @@ def extract_readable_page(soup) -> dict:
     )):
         if node.parent is not None:
             node.decompose()
+    if scope == "body_fallback":
+        # Strip top-level site chrome headers that do not contain the article's h1.
+        for hdr in list(root.find_all("header")):
+            if hdr.parent is not None and hdr.find("h1") is None:
+                hdr.decompose()
     # Preserve headers/bylines, asides/corrections, table rows and inline
     # negation. Blank lines are presentation boundaries, never summarization.
     for node in list(root.find_all(("p", "h1", "h2", "h3", "h4", "li", "tr", "pre", "blockquote", "figcaption"))):
@@ -172,7 +186,7 @@ def extract_readable_page(soup) -> dict:
     bodies = list(dict.fromkeys(node["articleBody"] for node in declarations if node.get("articleBody")))
     if (len(bodies) == 1 and len(text.split()) < 80
             and len(bodies[0].split()) >= 40 and len(bodies[0].split()) > len(text.split()) * 2):
-        body = BeautifulSoup(bodies[0], "html.parser")
+        body = BeautifulSoup(bodies[0], _BS_PARSER)
         for hidden in body.select("script, style, noscript, template"):
             hidden.decompose()
         for node in body.find_all(("p", "h1", "h2", "h3", "li", "tr", "blockquote")):
@@ -287,10 +301,24 @@ def observe_anchored_article_body(text, page):
         return None
     byline = blocks[0]
     byline_text = byline.group().strip()
-    if len(byline_text) > 300 or not re.fullmatch(
+    _has_date_token = bool(re.search(
+        r"\b(?:20\d{2}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b",
+        byline_text, re.I,
+    ))
+    _explicit_byline = bool(re.fullmatch(
         r"(?:(?:Authored|Written)\s+)?By\s+.{2,100}?\s+(?:[|·]\s*)?(?:Published|Posted)\s*:.+",
         byline_text, re.I,
-    ) or not re.search(r"\b(?:20\d{2}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b", byline_text, re.I):
+    ))
+    _editorial_date_byline = bool(
+        re.fullmatch(
+            r"(?:[A-Z][a-z]+(?:\s+[A-Z]?[a-z]+){0,3}\s+(?:Desk|Bureau|Reporter|Correspondent|Team|Staff|Editor|News|Service)|[A-Z][a-z]+\s+[A-Z][a-z]+)\s*[,|·/-]?\s*"
+            r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+20\d{2}"
+            r"(?:\s*(?:[/|·,-]|at)\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?(?:\s+[A-Z]{2,5})?)?",
+            byline_text, re.I,
+        )
+        and not re.search(r"\b(?:navigation|recommended|related|menu|more stories|read more)\b", byline_text, re.I)
+    )
+    if len(byline_text) > 300 or not _has_date_token or not (_explicit_byline or _editorial_date_byline):
         return None
     byline_end = heading["end"] + byline.end()
     # A bounded partial article is preferable to silently swallowing a sidebar
@@ -441,25 +469,29 @@ def _declared_json_ld(soup) -> list[dict[str, str]]:
             for candidate in [node]:
                 if not isinstance(candidate, dict):
                     continue
+                def _utf8_safe(value: str) -> str:
+                    return value.encode("utf-8", "replace").decode("utf-8")
+
                 observation = {
-                    key: str(candidate[key])[:300]
+                    key: _utf8_safe(str(candidate[key]))[:300]
                     for key in _DECLARED_FIELDS
                     if isinstance(candidate.get(key), str) and candidate[key].strip()
                 }
                 author = candidate.get("author")
                 if isinstance(author, dict) and isinstance(author.get("name"), str):
-                    observation["author_name"] = author["name"][:200]
+                    observation["author_name"] = _utf8_safe(author["name"])[:200]
                 types = candidate.get("@type", [])
                 types = [types] if isinstance(types, str) else types if isinstance(types, list) else []
                 article_types = [value for value in types if value in _ARTICLE_TYPES]
                 if article_types:
                     observation["@type"] = article_types[0]
                     if isinstance(candidate.get("articleBody"), str):
-                        observation["articleBody"] = candidate["articleBody"][:100_000]
-                        observation["articleBody_truncated"] = len(candidate["articleBody"]) > 100_000
+                        clean_body = _utf8_safe(candidate["articleBody"])
+                        observation["articleBody"] = clean_body[:100_000]
+                        observation["articleBody_truncated"] = len(clean_body) > 100_000
                     publisher = candidate.get("publisher")
                     if isinstance(publisher, dict) and isinstance(publisher.get("name"), str):
-                        observation["publisher_name"] = publisher["name"][:200]
+                        observation["publisher_name"] = _utf8_safe(publisher["name"])[:200]
                     observation["declaration_basis"] = "PUBLISHER_JSONLD_UNVERIFIED"
                 if observation:
                     declarations.append(observation)
@@ -496,7 +528,7 @@ def _publication_observations(soup, declarations):
     observations = []
     for node in soup.find_all("meta", limit=200):
         field = str(node.get("property") or node.get("name") or node.get("itemprop") or "")
-        if field in {"article:published_time", "citation_publication_date", "datePublished"} and node.get("content"):
+        if field in {"article:published_time", "og:published_time", "citation_publication_date", "datePublished", "publish-date", "DC.date.issued"} and node.get("content"):
             observations.append({"value": str(node["content"])[:100], "source": "HTML_META:" + field})
     for node in soup.find_all("time", limit=30):
         if node.get("itemprop") == "datePublished" and node.get("datetime"):
@@ -663,6 +695,7 @@ def extract_observed_page_details(soup, endpoint: str) -> dict:
         "quotations": [_text(node, 500) for node in root.find_all("blockquote", limit=5)],
         "media_captions": [_text(node, 300) for node in root.find_all("figcaption", limit=5)],
         "potential_corrections": corrections,
+        "has_correction_or_retraction": bool(corrections),
         "declared_structured_data": declarations,
         "declared_open_graph": _declared_open_graph(soup),
         "publication_observations": dates,

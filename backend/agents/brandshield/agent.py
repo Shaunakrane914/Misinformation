@@ -201,6 +201,8 @@ class BrandShieldAgent:
                 "ai_enrichment": synthesis.get("ai_enrichment", "UNKNOWN"),
             },
             "findings_structured": [f.to_dict() if hasattr(f, "to_dict") else f for f in self._last_research_res.findings] if getattr(self, "_last_research_res", None) else [],
+            "social_signals": __import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(getattr(self, "_last_research_res", None)),
+            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(getattr(self, "_last_research_res", None), target=brand_name, domain="brand", social_signals=__import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(getattr(self, "_last_research_res", None))) if getattr(self, "_last_research_res", None) is not None else None,
             "contradictions": [c.to_dict() if hasattr(c, "to_dict") else c for c in self._last_research_res.contradictions] if getattr(self, "_last_research_res", None) else [],
             "deep_research_trace": plan.get("trace", {}),
             "research_corpus": getattr(self._last_research_res, "research_corpus", {}) if self._last_research_res else {},

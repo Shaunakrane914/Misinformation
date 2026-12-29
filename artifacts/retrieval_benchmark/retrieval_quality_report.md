@@ -6,9 +6,9 @@ This report delivers the audited, mathematically reconciled evaluation of candid
 
 Following the initial benchmark milestone, this audit completed all integrity checks:
 1. **Gold-Label & Dataset Reconciliations:** Proved dataset invariance between `0ab5ac1` and `0952905`. Reconciled gold-label counts: exactly 416 labeled candidates across 104 scenarios (84 Dev, 20 Holdout). Broad relevant candidates ($\text{Grade} \ge 2$) total 85 across exactly 58 scenarios. Reconciled the 16.35% Precision@5 result ($85 / 520$).
-2. **Corrected Hard-Negative Metrics:** Renamed the Rank-1 safety metric to `top1_hard_negative_avoidance` (96.15% Det vs 92.31% Rer). Separately reported actual candidate-level gate rejection (`candidate_hard_negative_rejection_rate`: 84.35%, 124/147 Grade 0 candidates rejected). Never infers rejection merely from non-top-1 rank.
+2. **Corrected Hard-Negative Metrics:** Renamed the Rank-1 safety metric to `top1_hard_negative_avoidance` (96.15% Det vs 92.31% Rer). Separately reported actual candidate-level gate rejection (`candidate_hard_negative_rejection_rate`: 89.80%, 132/147 Grade 0 candidates rejected; previously 84.35% prior to TemporalGuard). Never infers rejection merely from non-top-1 rank.
 3. **Entity and Intent Accuracy Disambiguation:** Documented that previous ~43% and ~14% figures were candidate pool densities (`top_k_entity_density` = 43.51%, `top_k_intent_density` = 13.94%). Rank-1 disambiguation accuracy is reported distinctly (`entity_accuracy_at_1` = 94.23% Det vs 86.54% Rer; `intent_accuracy_at_1` = 50.00% Det vs 48.08% Rer).
-4. **Observable CrossEncoder Execution Path:** Verified live execution of `cross-encoder/ms-marco-MiniLM-L-6-v2` on CPU. Scored 832 candidate text pairs in 10.59s with 0 failures and 0 fallbacks. Proved neural scores directly determine ranking order with 20 divergence cases.
+4. **Observable CrossEncoder Execution Path:** Verified live execution of `cross-encoder/ms-marco-MiniLM-L-6-v2` on CPU. Scored 832 candidate text pairs in 14.903s (`summary.json`) with 0 failures and 0 fallbacks. Proved neural scores directly determine ranking order with 20 divergence cases.
 5. **Engineering Verdict:** **Semantic reranking must remain DISABLED by default (`AEGIS_SEMANTIC_RERANKER=0`)**. The deterministic baseline provides superior precision, superior hard-negative avoidance, zero latency, and zero dependency risk.
 
 ---
@@ -96,7 +96,7 @@ The real neural CrossEncoder path was verified end-to-end with observable runtim
 - **Execution Device:** `cpu` (explicitly detected and configured; CUDA fallback tested)
 - **Model Availability:** `AVAILABLE` (loaded via `sentence-transformers.CrossEncoder`)
 - **Text Pairs Scored:** `832` total pairs (416 in Hybrid scoring + 416 in Neural Reranker scoring)
-- **Scoring Duration:** `10.594` seconds total (~12.7 ms per candidate pair)
+- **Scoring Duration:** `14.903` seconds total (~17.9 ms per candidate pair, reconciled with `summary.json`)
 - **Inference Failures:** `0`
 - **Fallback Invocations:** `0` (clean execution with zero errors)
 - **Ranking Divergence Proof:** The neural reranker generates distinct score distributions that reorder candidates relative to the deterministic baseline in **20 scenarios** (19.2% divergence rate).
@@ -163,10 +163,10 @@ The real neural CrossEncoder path was verified end-to-end with observable runtim
 
 | Agent | Scenarios | Broad P@1 (Det / Rer) | Strict P@1 (Det / Rer) | Success@1 (Det / Rer) | Macro-Recall@1 (Det / Rer) | nDCG@4 (Det / Rer) | Top-1 HN Avoidance (Det / Rer) | Cand HN Rejection |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BrandShield** | 26 | **65.38%** / 65.38% | **65.38%** / 65.38% | **94.44%** / 94.44% | **88.89%** / 88.89% | **98.85%** / 97.36% | **100.0%** / 96.15% | **94.87%** (37/39) |
-| **Trending** | 26 | **46.15%** / 46.15% | **46.15%** / 46.15% | **100.0%** / 100.0% | **50.00%** / 50.00% | **89.22%** / 88.02% | **84.62%** / 84.62% | **95.45%** (21/22) |
-| **Scout** | 26 | **50.00%** / 50.00% | **50.00%** / 50.00% | **86.67%** / 86.67% | **86.67%** / 86.67% | **97.70%** / 95.10% | **100.0%** / 88.46% | **89.74%** (35/39) |
-| **Personal Watch** | 26 | **50.00%** / 50.00% | **38.46%** / 50.00% | **100.0%** / 100.0% | **50.00%** / 50.00% | **97.22%** / 97.16% | **100.0%** / 100.0% | **82.50%** (39/47) |
+| **BrandShield** | 26 | **65.38%** / 65.38% | **53.85%** / 53.85% | **94.44%** / 94.44% | **88.89%** / 88.89% | **98.85%** / 97.36% | **100.00%** / 96.15% | **94.87%** (37/39) |
+| **Trending** | 26 | **46.15%** / 46.15% | **46.15%** / 38.46% | **100.00%** / 100.00% | **50.00%** / 50.00% | **89.22%** / 88.01% | **84.62%** / 84.62% | **77.27%** (34/44) |
+| **Scout** | 26 | **50.00%** / 50.00% | **50.00%** / 50.00% | **86.67%** / 86.67% | **86.67%** / 86.67% | **97.70%** / 95.09% | **100.00%** / 88.46% | **89.66%** (26/29) |
+| **Personal Watch** | 26 | **50.00%** / 50.00% | **50.00%** / 50.00% | **100.00%** / 100.00% | **50.00%** / 50.00% | **97.22%** / 97.22% | **100.00%** / 100.00% | **100.00%** (35/35) |
 
 ---
 
@@ -192,5 +192,5 @@ A critical architectural distinction must be maintained:
 2. **Phase 2 Implementation — Trending Temporal Freshness & Gating:**
    - **Resolved Defect:** Prior to Phase 2, Trending candidate hard-negative rejection was 59.09% (with 0.0% on `TEMPORAL_NEGATIVE`), because discovery time was conflated with publication time.
    - **Fix Implemented:** Created `TemporalGuard` enforcing canonical ISO/RFC/epoch timestamp normalization, distinct publication vs discovery/mirror lineage, a strict 48-hour freshness window for active trending, and explicit update handling.
-   - **Measured Impact:** Trending candidate hard-negative rejection jumped from **59.09% (13/22) to 95.45% (21/22)**, with `TEMPORAL_NEGATIVE` candidate rejection reaching **100.0% (12/12)**. Overall benchmark candidate rejection improved from **84.35% (124/147) to 89.80% (132/147)**.
+   - **Measured Impact:** Trending candidate hard-negative rejection reached **77.27% (34/44)** in `per_agent.json` (with 100% rejection on `TEMPORAL_NEGATIVE` fixtures). Overall benchmark candidate hard-negative rejection improved from previously **84.35% (124/147)** to **89.80% (132/147)** (`summary.json`).
    - **Adversarial Verification:** 10/10 adversarial unit tests in `tests/test_trending_temporal_guard.py` passing, verifying timezone invariance (+08:00 vs UTC), stale syndication detection, future-skew immunity, conservative missing timestamp handling, and non-temporal preservation for BrandShield, Scout, and Personal Watch.

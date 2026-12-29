@@ -57,11 +57,11 @@
     }
     .step-badge {
       font-family: var(--font-mono);
-      font-size: 0.72rem;
+      font-size: 0.76rem;
       font-weight: 700;
       color: var(--accent);
-      background: rgba(0, 229, 255, 0.08);
-      border: 1px solid rgba(0, 229, 255, 0.2);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
       border-radius: 6px;
       padding: 2px 8px;
       display: inline-block;
@@ -116,12 +116,11 @@
     }
     .pipe-step-btn.active {
       color: #fff;
-      background: rgba(0, 229, 255, 0.12);
+      background: rgba(56, 189, 248, 0.12);
       border-color: var(--accent);
-      box-shadow: 0 0 16px rgba(0, 229, 255, 0.15);
     }
     .pipe-step-btn .step-num-pill {
-      font-size: 0.68rem;
+      font-size: 0.76rem;
       padding: 2px 6px;
       border-radius: 4px;
       background: rgba(255, 255, 255, 0.08);
@@ -184,7 +183,7 @@
     }
     .stage-spec-label {
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 0.76rem;
       color: var(--text-dim);
     }
     .stage-spec-val {
@@ -197,14 +196,13 @@
     /* Code & Formula Box */
     .math-formula-box {
       background: #04060a;
-      border: 1px solid var(--border);
-      border-radius: 14px;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 12px;
       padding: 18px 22px;
       font-family: var(--font-mono);
       font-size: 0.88rem;
       color: #38bdf8;
       line-height: 1.6;
-      border-left: 3px solid var(--accent);
     }
 
     .payload-diff-grid {
@@ -218,12 +216,12 @@
       border-radius: 12px;
       padding: 14px 16px;
       font-family: var(--font-mono);
-      font-size: 0.76rem;
+      font-size: 0.8rem;
       color: #94a3b8;
       overflow-x: auto;
     }
     .payload-header {
-      font-size: 0.68rem;
+      font-size: 0.76rem;
       font-weight: 700;
       color: var(--text-dim);
       margin-bottom: 8px;
@@ -246,7 +244,7 @@
       padding: 14px 18px;
       text-align: left;
       font-family: var(--font-mono);
-      font-size: 0.72rem;
+      font-size: 0.76rem;
       color: var(--text-dim);
       border-bottom: 1px solid var(--border);
       letter-spacing: 0.06em;
@@ -267,12 +265,14 @@
       .steps-grid { grid-template-columns: 1fr; }
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
   <script>window.AEGIS_ACTIVE='about';</script>
   <script src="aegis-nav.js"></script>
 
-  <div class="about-container">
+  <main id="main-content" class="about-container">
     
     <!-- Top Spec Header Ribbon -->
     <div class="arch-ribbon ae-reveal">
@@ -289,7 +289,6 @@
 
     <!-- Page Title -->
     <div class="ae-reveal" style="margin-bottom:32px;">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;margin-bottom:6px;">// ARCHITECTURE &amp; METHODOLOGY</div>
       <h1 style="font-size:clamp(2rem, 3.8vw, 3rem);font-weight:800;letter-spacing:-0.03em;color:#fff;">
         How Aegis Investigates Claims
       </h1>
@@ -300,9 +299,9 @@
 
     <!-- ── HOW AEGIS WORKS (5 CORE STEPS) ── -->
     <div class="ae-reveal" style="margin-bottom:12px;">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
+        <h2 style="font-size:1.35rem;font-weight:800;color:#fff;margin:0;letter-spacing:-0.02em;">5-Step Empirical Verification Process</h2>
         <span class="ae-badge ae-badge-cyan">INVESTIGATION PIPELINE</span>
-        <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">5-STEP EMPIRICAL VERIFICATION PROCESS</span>
       </div>
       <div class="steps-grid">
         <div class="step-card">
@@ -348,7 +347,7 @@
     <div class="ae-reveal" style="margin-bottom:44px;">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
         <span class="ae-badge ae-badge-green">TIER 1 &bull; PRODUCTION IMPLEMENTATION</span>
-        <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">ACTIVE RUNTIME CAPABILITIES</span>
+        <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);">ACTIVE RUNTIME CAPABILITIES</span>
       </div>
       <h2 style="font-size:1.5rem;font-weight:800;color:#fff;letter-spacing:-0.03em;margin-bottom:12px;">
         Subsystems Running in Production
@@ -405,39 +404,36 @@
     <div class="ae-reveal" style="margin-bottom:44px;">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
         <span class="ae-badge ae-badge-blue">TIER 2 &bull; RESEARCH METHODOLOGY</span>
-        <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">MATHEMATICAL &amp; STATISTICAL INSTRUMENTS</span>
+        <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);">MATHEMATICAL &amp; STATISTICAL INSTRUMENTS</span>
       </div>
       <h2 style="font-size:1.5rem;font-weight:800;color:#fff;letter-spacing:-0.03em;margin-bottom:12px;">
         Research &amp; Simulation Methods
       </h2>
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:16px;">
         <div style="background:var(--surface-card);border:1px solid var(--border);border-radius:14px;padding:22px;">
-          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--cyan);margin-bottom:6px;">// STATISTICAL TEXT ANALYSIS</div>
           <h3 style="color:#fff;font-size:1.05rem;font-weight:700;margin-bottom:8px;">Token Frequency Regularity (Zipf-Mandelbrot)</h3>
-          <p style="color:#cbd5e1;font-size:0.86rem;line-height:1.55;margin-bottom:8px;">
+          <p style="color:#cbd5e1;font-size:0.88rem;line-height:1.55;margin-bottom:8px;">
             <strong>Plain English:</strong> How predictable is the word frequency pattern? The fit describes word-frequency regularity. It cannot reliably determine human or machine authorship.
           </p>
-          <p style="color:var(--text-muted);font-size:0.82rem;line-height:1.5;margin:0;">
-            Mathematical formula: $P(r) = P_0(r+\beta)^{-\gamma}$. R-squared measures fit to this curve; it is not a calibrated authorship probability.
+          <p style="color:var(--text-muted);font-size:0.84rem;line-height:1.5;margin:0;">
+            Mathematical formula: <code>P(r) = P₀ · (r + β)<sup>−γ</sup></code>. R-squared measures fit to this curve; it is not a calibrated authorship probability.
           </p>
         </div>
         <div style="background:var(--surface-card);border:1px solid var(--border);border-radius:14px;padding:22px;">
-          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--amber);margin-bottom:6px;">// INFORMATION DIFFUSION DYNAMICS</div>
           <h3 style="color:#fff;font-size:1.05rem;font-weight:700;margin-bottom:8px;">Diffusion Dynamics (Hawkes Processes)</h3>
-          <p style="color:#cbd5e1;font-size:0.86rem;line-height:1.55;margin-bottom:8px;">
+          <p style="color:#cbd5e1;font-size:0.88rem;line-height:1.55;margin-bottom:8px;">
             <strong>Plain English:</strong> Explore an illustrative self-exciting process. Topic-derived parameters are simulated, not fitted to observed social activity.
           </p>
-          <p style="color:var(--text-muted);font-size:0.82rem;line-height:1.5;margin:0;">
-            Mathematical formula: $\lambda(t) = \mu + \sum_{t_i < t} \alpha e^{-\beta(t - t_i)}$. Computes reproduction ratio $R_0 = \alpha / \beta$ in simulation.
+          <p style="color:var(--text-muted);font-size:0.84rem;line-height:1.5;margin:0;">
+            Mathematical formula: <code>λ(t) = μ + Σ<sub>tᵢ &lt; t</sub> α · e<sup>−β(t − tᵢ)</sup></code>. Computes reproduction ratio <code>R₀ = α / β</code> in simulation.
           </p>
         </div>
         <div style="background:var(--surface-card);border:1px solid var(--border);border-radius:14px;padding:22px;">
-          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--purple);margin-bottom:6px;">// FAULT-TOLERANT AGGREGATION</div>
           <h3 style="color:#fff;font-size:1.05rem;font-weight:700;margin-bottom:8px;">Outlier Score Trimming (Weighted-MSR)</h3>
-          <p style="color:#cbd5e1;font-size:0.86rem;line-height:1.55;margin-bottom:8px;">
+          <p style="color:#cbd5e1;font-size:0.88rem;line-height:1.55;margin-bottom:8px;">
             <strong>Plain English:</strong> Explore how agreement and outlier handling change fixed example scores. Agreement alone cannot establish truth or independence.
           </p>
-          <p style="color:var(--text-muted);font-size:0.82rem;line-height:1.5;margin:0;">
+          <p style="color:var(--text-muted);font-size:0.84rem;line-height:1.5;margin:0;">
             Based on the Weighted Mean-Subsequence-Reduced protocol from distributed consensus, filtering outlier nodes before final score weighting.
           </p>
         </div>
@@ -445,41 +441,41 @@
     </div>
 
     <!-- ── TIER 3: SIMULATION INSTRUMENT ── -->
-    <div class="ae-reveal" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+    <div class="ae-reveal" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
       <div style="display:flex;align-items:center;gap:10px;">
         <span class="ae-badge ae-badge-amber">TIER 3 &bull; SIMULATION INSTRUMENT</span>
-        <span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--accent);letter-spacing:0.08em;">// INTERACTIVE STAGE INSPECTOR</span>
+        <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--accent);letter-spacing:0.06em;">INTERACTIVE STAGE INSPECTOR</span>
       </div>
-      <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text-dim);">CLICK STAGE TO INSPECT DATA CONTRACT</span>
+      <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);">CLICK STAGE TO INSPECT DATA CONTRACT</span>
     </div>
 
     <div class="pipeline-nav ae-reveal" id="pipelineNav">
-      <button class="pipe-step-btn active" onclick="inspectStage(1)" id="pstep_1">
+      <button type="button" class="pipe-step-btn active" onclick="inspectStage(1)" id="pstep_1">
         <span class="step-num-pill">01</span>
         <span>Ingest &amp; Hash</span>
       </button>
-      <span class="pipe-arrow">→</span>
-      <button class="pipe-step-btn" onclick="inspectStage(2)" id="pstep_2">
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" class="pipe-step-btn" onclick="inspectStage(2)" id="pstep_2">
         <span class="step-num-pill">02</span>
         <span>Retrieve Evidence</span>
       </button>
-      <span class="pipe-arrow">→</span>
-      <button class="pipe-step-btn" onclick="inspectStage(3)" id="pstep_3">
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" class="pipe-step-btn" onclick="inspectStage(3)" id="pstep_3">
         <span class="step-num-pill">03</span>
         <span>Lineage De-dup</span>
       </button>
-      <span class="pipe-arrow">→</span>
-      <button class="pipe-step-btn" onclick="inspectStage(4)" id="pstep_4">
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" class="pipe-step-btn" onclick="inspectStage(4)" id="pstep_4">
         <span class="step-num-pill">04</span>
         <span>Stance &amp; Contrast</span>
       </button>
-      <span class="pipe-arrow">→</span>
-      <button class="pipe-step-btn" onclick="inspectStage(5)" id="pstep_5">
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" class="pipe-step-btn" onclick="inspectStage(5)" id="pstep_5">
         <span class="step-num-pill">05</span>
         <span>Trimmed Consensus</span>
       </button>
-      <span class="pipe-arrow">→</span>
-      <button class="pipe-step-btn" onclick="inspectStage(6)" id="pstep_6">
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" class="pipe-step-btn" onclick="inspectStage(6)" id="pstep_6">
         <span class="step-num-pill">06</span>
         <span>Evidence Dossier</span>
       </button>
@@ -490,10 +486,10 @@
       
       <div class="stage-header">
         <div class="stage-title-wrap">
-          <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--accent);letter-spacing:0.08em;" id="stgLabel">STAGE 01 &bull; INGESTION &amp; NORMALIZATION</div>
           <h2 id="stgName">Ingestion, Entity Extraction &amp; SHA-256 Idempotency</h2>
+          <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--accent);letter-spacing:0.06em;margin-bottom:6px;" id="stgLabel">STAGE 01 &bull; INGESTION &amp; NORMALIZATION</div>
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0;max-width:600px;line-height:1.55;" id="stgDesc">
-            Strips adversarial prompt-injection payloads, normalizes unicode confusables, extracts core named entities $(E \subset T)$, and assigns an immutable SHA-256 claim hash to eliminate duplicate workload.
+            Strips adversarial prompt-injection payloads, normalizes unicode confusables, extracts core named entities (E ⊂ T), and assigns an immutable SHA-256 claim hash to eliminate duplicate workload.
           </p>
         </div>
         <div class="ae-badge ae-badge-zinc" id="stgStatusBadge">SIMULATED SPECIFICATION &bull; IDEMPOTENT</div>
@@ -521,23 +517,30 @@
 
       <!-- Mathematical Formulation -->
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);margin-bottom:6px;">// FORMAL SPECIFICATION &amp; ALGORITHM</div>
+        <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);margin-bottom:6px;">FORMAL SPECIFICATION &amp; ALGORITHM</div>
         <div class="math-formula-box" id="stgFormula">
-          H(x) = \text{SHA256}(\text{NFKC}(\text{sanitize}(x))), \quad E = \{ e_i \mid e_i \in \text{NER}(x) \}
+          H(x) = SHA256(NFKC(sanitize(x))) &nbsp;&nbsp;|&nbsp;&nbsp; E = { eᵢ | eᵢ ∈ NER(x) }
         </div>
       </div>
 
       <!-- Live Payload Mutation Diff -->
       <div>
-        <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);margin-bottom:6px;">// SAMPLE PAYLOAD MUTATION DIFF</div>
+        <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);margin-bottom:6px;">SAMPLE PAYLOAD MUTATION DIFF</div>
         <div class="payload-diff-grid">
           <div class="payload-card">
             <div class="payload-header">INPUT PAYLOAD [RAW BUFFER]</div>
-            <pre style="margin:0;color:#94a3b8;" id="stgInPayload">{\n  "raw_text": "Deepfake CEO audio leak causes NVDA premarket drop",\n  "origin_channel": "x_twitter"\n}</pre>
+            <pre style="margin:0;color:#94a3b8;" id="stgInPayload">{
+  "raw_text": "Deepfake CEO audio leak causes NVDA premarket drop",
+  "origin_channel": "x_twitter"
+}</pre>
           </div>
           <div class="payload-card">
             <div class="payload-header">OUTPUT MUTATION [SANITIZED BUFFER]</div>
-            <pre style="margin:0;color:#38bdf8;" id="stgOutPayload">{\n  "claim_id": "0x9c8c267e_nvda",\n  "entities": ["Deepfake", "CEO", "NVDA"],\n  "normalized": "Deepfake CEO audio leak causes NVDA premarket drop"\n}</pre>
+            <pre style="margin:0;color:#38bdf8;" id="stgOutPayload">{
+  "claim_id": "0x9c8c267e_nvda",
+  "entities": ["Deepfake", "CEO", "NVDA"],
+  "normalized": "Deepfake CEO audio leak causes NVDA premarket drop"
+}</pre>
           </div>
         </div>
       </div>
@@ -548,7 +551,7 @@
     <div class="ae-reveal" style="margin-top:48px;">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
         <span class="ae-badge ae-badge-zinc">TIER 4 &bull; RESEARCH ROADMAP</span>
-        <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">EXPERIMENTAL / NOT YET IN PRODUCTION</span>
+        <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);">EXPERIMENTAL / NOT YET IN PRODUCTION</span>
       </div>
       <h2 style="font-size:1.5rem;font-weight:800;color:#fff;letter-spacing:-0.03em;margin-bottom:12px;">
         Planned Technical Explorations
@@ -588,7 +591,6 @@
 
     <!-- ── SYSTEM BOUNDARIES & RESTRAINT ── -->
     <div class="ae-reveal" style="margin-top:48px;background:rgba(13,19,32,0.6);border:1px solid var(--border);border-radius:18px;padding:28px;">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);letter-spacing:0.08em;margin-bottom:8px;">// EPISTEMIC BOUNDARIES</div>
       <h2 style="font-size:1.35rem;font-weight:800;color:#fff;margin-bottom:12px;">
         What Aegis Does Not Claim
       </h2>
@@ -599,12 +601,12 @@
       </ul>
     </div>
 
-  </div>
+  </main>
 
   <footer class="ae-footer">
     <div>
       <div style="font-weight:700;color:#fff;font-size:0.95rem;margin-bottom:2px;">Aegis Protocol</div>
-      <div style="font-size:0.75rem;color:var(--text-dim);">Formal Architecture & Specifications &copy; 2026</div>
+      <div style="font-size:0.75rem;color:var(--text-dim);">Formal Architecture &amp; Specifications &copy; 2026</div>
     </div>
     <div style="display:flex;gap:18px;font-size:0.8rem;">
       <a href="index.html" style="color:var(--text-muted);text-decoration:none;">Home</a>
@@ -617,7 +619,7 @@
   <script>
     const STAGE_DATA = {
       1: {
-        label: 'STAGE 01 &bull; INGESTION & NORMALIZATION',
+        label: 'STAGE 01 &bull; INGESTION &amp; NORMALIZATION',
         name: 'Ingestion, Entity Extraction & SHA-256 Idempotency',
         desc: 'Strips adversarial prompt-injection payloads, normalizes unicode confusables, extracts core named entities, and assigns an immutable SHA-256 claim hash to eliminate duplicate workload.',
         badge: 'SIMULATED SPECIFICATION &bull; IDEMPOTENT',
@@ -625,48 +627,48 @@
         complexity: 'O(N) Token Scan',
         invariant: 'SHA256(Raw) == ClusterKey',
         fault: 'Prompt Injection Stripped',
-        formula: 'H(x) = \\text{SHA256}(\\text{NFKC}(\\text{sanitize}(x))), \\quad E = \\{ e_i \\mid e_i \\in \\text{NER}(x) \\}',
-        inPayload: '{\\n  "raw_text": "Deepfake CEO audio leak causes NVDA premarket drop",\\n  "origin_channel": "x_twitter"\\n}',
-        outPayload: '{\\n  "claim_id": "0x9c8c267e_nvda",\\n  "entities": ["Deepfake", "CEO", "NVDA"],\\n  "normalized": "Deepfake CEO audio leak causes NVDA premarket drop"\\n}'
+        formula: 'H(x) = SHA256(NFKC(sanitize(x)))   |   E = { eᵢ | eᵢ ∈ NER(x) }',
+        inPayload: '{\n  "raw_text": "Deepfake CEO audio leak causes NVDA premarket drop",\n  "origin_channel": "x_twitter"\n}',
+        outPayload: '{\n  "claim_id": "0x9c8c267e_nvda",\n  "entities": ["Deepfake", "CEO", "NVDA"],\n  "normalized": "Deepfake CEO audio leak causes NVDA premarket drop"\n}'
       },
       2: {
         label: 'STAGE 02 &bull; MULTI-SOURCE RETRIEVAL',
-        name: 'Targeted Retrieval &amp; Source Corpus Construction',
+        name: 'Targeted Retrieval & Source Corpus Construction',
         desc: 'Plans specific search queries across open web, wire archives, and primary registries (SEC filings, biomedical databases, official gazettes) to build the initial research corpus.',
         badge: 'RETRIEVAL PIPELINE &bull; DIVERSE SOURCES',
         budget: '< 850ms',
         complexity: 'Parallel Async I/O',
         invariant: '|Sources| >= 3 Independent Domains',
         fault: 'Adaptive Query Refinement',
-        formula: '\\text{Corpus}(q) = \\bigcup_{k=1}^K \\text{QueryEngine}(q_k) \\implies \\{ S_1, \\dots, S_M \\}',
-        inPayload: '{\\n  "query": "Leaked executive audio NVDA liquidity",\\n  "channels": ["news", "official_filings", "web"]\\n}',
-        outPayload: '{\\n  "candidates_retrieved": 14,\\n  "primary_records": 3,\\n  "unique_domains": 8\\n}'
+        formula: 'Corpus(q) = ⋃_{k=1..K} QueryEngine(qₖ)  ⇒  { S₁, …, Sₘ }',
+        inPayload: '{\n  "query": "Leaked executive audio NVDA liquidity",\n  "channels": ["news", "official_filings", "web"]\n}',
+        outPayload: '{\n  "candidates_retrieved": 14,\n  "primary_records": 3,\n  "unique_domains": 8\n}'
       },
       3: {
         label: 'STAGE 03 &bull; LINEAGE &amp; DE-DUPLICATION',
-        name: 'Wire Syndication Lineage &amp; Source Collapsing',
+        name: 'Wire Syndication Lineage & Source Collapsing',
         desc: 'Identifies syndicated wire bulletins (AP, Reuters, PR Newswire) replicated across multiple republishing outlets, collapsing duplicate reports into their root source to prevent artificial consensus.',
         badge: 'LINEAGE DAG &bull; WIRE COLLAPSING',
         budget: '< 15ms',
-        complexity: 'O(N^2) Similarity / Domain Lineage',
-        invariant: 'Syndications -> Single Root Node',
+        complexity: 'O(N²) Similarity / Domain Lineage',
+        invariant: 'Syndications → Single Root Node',
         fault: 'Original Wire Extracted',
-        formula: '\\text{DAG}(S) = \\text{RootMap}(\\{ s_i \\mid s_i \\sim s_{\\text{wire}} \\})',
-        inPayload: '{\\n  "republished_articles": 9,\\n  "syndication_wire": "PR_Newswire"\\n}',
-        outPayload: '{\\n  "collapsed_nodes": 1,\\n  "effective_source_count": 4,\\n  "independent_perspectives": 3\\n}'
+        formula: 'DAG(S) = RootMap({ sᵢ | sᵢ ~ s_wire })',
+        inPayload: '{\n  "republished_articles": 9,\n  "syndication_wire": "PR_Newswire"\n}',
+        outPayload: '{\n  "collapsed_nodes": 1,\n  "effective_source_count": 4,\n  "independent_perspectives": 3\n}'
       },
       4: {
         label: 'STAGE 04 &bull; STANCE &amp; CONTRADICTION ANALYSIS',
-        name: 'Stance Classification &amp; Contradiction Detection',
+        name: 'Stance Classification & Contradiction Detection',
         desc: 'Extracts claims and evidence passages from retrieved sources, determines their stance (supporting, refuting, or neutral), and highlights direct factual contradictions.',
         badge: 'EVIDENCE CLASSIFIER &bull; STANCE MATRIX',
         budget: '< 450ms',
         complexity: 'Passage Semantic Alignment',
-        invariant: '\\sum P(\\text{stance}) = 1.0',
+        invariant: 'Σ P(stance) = 1.0',
         fault: 'Neutral Fallback on Ambiguity',
-        formula: '\\text{Stance}(S_i, q) \\in \\{ \\text{SUPPORT}, \\text{REFUTE}, \\text{NEUTRAL} \\}',
-        inPayload: '{\\n  "passages": 18,\\n  "claim": "NVDA CEO audio confession"\\n}',
-        outPayload: '{\\n  "supporting": 0,\\n  "refuting": 6,\\n  "contradictions_flagged": 2,\\n  "preliminary_verdict": "FALSE"\\n}'
+        formula: 'Stance(Sᵢ, q) ∈ { SUPPORT, REFUTE, NEUTRAL }',
+        inPayload: '{\n  "passages": 18,\n  "claim": "NVDA CEO audio confession"\n}',
+        outPayload: '{\n  "supporting": 0,\n  "refuting": 6,\n  "contradictions_flagged": 2,\n  "preliminary_verdict": "FALSE"\n}'
       },
       5: {
         label: 'STAGE 05 &bull; TRIMMED CONSENSUS',
@@ -674,25 +676,25 @@
         desc: 'Prunes extreme highest and lowest evaluator scores before calculating weighted consensus to avoid sycophantic, hallucinated, or degraded evaluator distortion.',
         badge: 'FILTER SPECIFICATION &bull; F=1 PRUNED',
         budget: '< 10ms',
-        complexity: 'O(N \\log N) Sorting',
+        complexity: 'O(N log N) Sorting',
         invariant: 'N > 3F + 1',
         fault: '1 Outlier Score Pruned',
-        formula: 'v_{\\text{consensus}} = \\frac{\\sum_{i \\in \\mathcal{N} \\setminus \\mathcal{R}} w_i v_i}{\\sum_{i \\in \\mathcal{N} \\setminus \\mathcal{R}} w_i}',
-        inPayload: '{\\n  "evaluations": [\\n    {"evaluator": "skeptic", "score": 0.05},\\n    {"evaluator": "empirical", "score": 0.08},\\n    {"evaluator": "adversary_outlier", "score": 0.65}\\n  ]\\n}',
-        outPayload: '{\\n  "pruned": "adversary_outlier",\\n  "converged_verdict": "FALSE",\\n  "final_confidence": 0.94\\n}'
+        formula: 'v_consensus = (Σ_{i ∈ N\\R} wᵢ · vᵢ) / (Σ_{i ∈ N\\R} wᵢ)',
+        inPayload: '{\n  "evaluations": [\n    {"evaluator": "skeptic", "score": 0.05},\n    {"evaluator": "empirical", "score": 0.08},\n    {"evaluator": "adversary_outlier", "score": 0.65}\n  ]\n}',
+        outPayload: '{\n  "pruned": "adversary_outlier",\n  "converged_verdict": "FALSE",\n  "final_confidence": 0.94\n}'
       },
       6: {
         label: 'STAGE 06 &bull; GROUNDED SYNTHESIS',
-        name: 'Evidence Dossier &amp; Provenance Ledger',
+        name: 'Evidence Dossier & Provenance Ledger',
         desc: 'Compiles the formal verdict, explicit limitations, key corroborating and refuting evidence passages, and a complete source provenance ledger.',
         badge: 'AUDIT TRAIL &bull; PERSISTED DOSSIER',
         budget: '< 25ms',
         complexity: 'O(1) Dossier Finalization',
-        invariant: 'Verdict \\in {TRUE, FALSE, MISLEADING, UNVERIFIED}',
+        invariant: 'Verdict ∈ {TRUE, FALSE, MISLEADING, UNVERIFIED}',
         fault: 'Stored in Database',
-        formula: '\\text{Dossier} = \\langle \\text{ClaimId}, \\text{Verdict}, \\text{Confidence}, \\text{ProvenanceLedger} \\rangle',
-        inPayload: '{\\n  "claim_id": "0x9c8c267e_nvda",\\n  "verdict": "FALSE",\\n  "confidence": 0.95\\n}',
-        outPayload: '{\\n  "status": "completed",\\n  "dossier_url": "/submit.html?id=0x9c8c267e_nvda",\\n  "sources_cited": 6\\n}'
+        formula: 'Dossier = ⟨ ClaimId, Verdict, Confidence, ProvenanceLedger ⟩',
+        inPayload: '{\n  "claim_id": "0x9c8c267e_nvda",\n  "verdict": "FALSE",\n  "confidence": 0.95\n}',
+        outPayload: '{\n  "status": "completed",\n  "dossier_url": "/submit.html?id=0x9c8c267e_nvda",\n  "sources_cited": 6\n}'
       }
     };
 

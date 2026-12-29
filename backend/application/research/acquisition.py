@@ -102,14 +102,14 @@ class QueryPlanningStage:
             if combined:
                 multi_queries[channel] = combined[:source_plan.budget.max_queries_per_channel]
         if request.domain == "trending":
-            # Match discovery to the unchanged 48h eligibility gate. 'Latest'
-            # alone lets feeds rank months-old background above fresh articles.
-            # This is a provider hint, never proof of publication/freshness.
-            for channel in ("news", "rss"):
-                for query in multi_queries.get(channel, []):
-                    text = query.get("query_text", "")
-                    if text and not text.startswith(("http://", "https://")) and not re.search(r"\b(?:when|after|before):", text):
-                        query["query_text"] = text + " when:2d"
+            wh = request.extra_params.get("trending_window_hours", 48.0)
+            if wh is None or float(wh) > 0:
+                days = max(1, int((float(wh or 48.0) + 23.999) // 24))
+                for channel in ("news", "rss"):
+                    for query in multi_queries.get(channel, []):
+                        text = query.get("query_text", "")
+                        if text and not text.startswith(("http://", "https://")) and not re.search(r"\b(?:when|after|before):", text):
+                            query["query_text"] = f"{text} when:{days}d"
         # The legacy planner also combined request.query_classes into a local
         # value, but never consumed it; retaining that no-op is unnecessary.
         return QueryPlan(planner, multi_queries, query_classes, source_plan)
@@ -190,6 +190,7 @@ class CandidateQualificationStage:
             target_entity=request.target,
             domain=request.domain,
             intent=request.intent,
+            window_hours=request.extra_params.get("trending_window_hours") if request.domain == "trending" else None,
             provisional_read=request.domain == "trending",
         )
         return Discovery(retrieval, raw_candidates, accepted, list(rejected))
@@ -204,6 +205,7 @@ class IndependenceRankingStage:
             target_name=request.target,
             intent=request.intent,
             query_classes=plan.query_classes,
+            window_hours=request.extra_params.get("trending_window_hours") if request.domain == "trending" else None,
         )
         return RankedEvidence(accepted, ranked, clusters, rejected)
 

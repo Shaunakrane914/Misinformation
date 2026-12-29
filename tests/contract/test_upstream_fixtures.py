@@ -34,12 +34,20 @@ DOCTOR_JSON_FIXTURE = """
 """
 
 def test_contract_doctor_json_parsing():
-    """Verify parsing of upstream agent-reach doctor --json output."""
+    """Verify upstream doctor fixture keys align with production NativeDoctor channels and status contract."""
     data = json.loads(DOCTOR_JSON_FIXTURE)
-    assert "github" in data
+    live_snapshot = native_doctor.get_all_status()
+    assert isinstance(live_snapshot, dict) and live_snapshot
+    for channel in ("web", "github", "youtube", "twitter", "reddit", "v2ex", "bilibili", "rss"):
+        assert channel in data
+        ch_status = native_doctor.get_channel_status(channel)
+        assert isinstance(ch_status, dict)
+        assert "status" in ch_status
+        assert "active_backend" in ch_status
+        assert "message" in ch_status
+        assert "tier" in ch_status
     assert data["github"]["active_backend"] == "gh"
     assert data["twitter"]["status"] == "auth_required"
-    assert data["boss"]["active_backend"] == "boss-agent-cli"
 
 
 # ── 2. GitHub CLI Contract ───────────────────────────────────────────────────

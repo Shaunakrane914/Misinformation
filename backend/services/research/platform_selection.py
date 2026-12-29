@@ -7,25 +7,52 @@ import os
 import re
 
 
+_LOCAL_SOCIAL_DOMAINS = frozenset({'trending', 'financial', 'brand', 'personal', 'fact_check', 'claims'})
+
+
+def _local_zero_auth_social_enabled(request) -> bool:
+    return (
+        getattr(request, 'domain', '') in _LOCAL_SOCIAL_DOMAINS
+        and os.getenv('AEGIS_LOCAL_ZERO_AUTH_SOCIAL', 'false').strip().lower() in {'1', 'true', 'yes'}
+    )
+
+
 def select_platform_queries(request, queries, *, capabilities=None):
     from backend.services.agent_reach.native.operation_capabilities import runtime_operation_capabilities
     capabilities = capabilities or runtime_operation_capabilities
+    local_zero_auth = _local_zero_auth_social_enabled(request)
+    ordered_queries = (
+        sorted(queries, key=lambda r: (r.get('channel') == 'twitter' and r.get('operation', 'search') != 'search'))
+        if local_zero_auth else queries
+    )
     selected, decisions, channels = [], [], set()
     core = {'web', 'news', 'rss'}
-    for row in queries:
+    for row in ordered_queries:
         channel = row.get('channel')
         if channel in core:
             selected.append(row)
             continue
         reason = None
+        selected_status = 'SELECTED_NOT_YET_SUBMITTED'
         if channel == 'reddit':
-            # Existing mirror handlers are not an approved official API route.
-            reason = ('APPROVED_OFFICIAL_ROUTE_REQUIRED' if os.getenv('REDDIT_APPROVED_ACCESS', '').lower() in {'1', 'true', 'yes'}
-                      else 'PERMISSION_REQUIRED')
+            reddit_approved = os.getenv('REDDIT_APPROVED_ACCESS', '').lower() in {'1', 'true', 'yes'}
+            if not reddit_approved:
+                reason = 'PERMISSION_REQUIRED'
+            elif local_zero_auth:
+                selected_status = 'SELECTED_ZERO_AUTH_LOCAL'
+            else:
+                # Existing mirror handlers are not an approved official API route.
+                reason = 'APPROVED_OFFICIAL_ROUTE_REQUIRED'
         elif channel == 'twitter':
-            reason = 'APPROVED_OFFICIAL_ROUTE_REQUIRED'
+            if local_zero_auth:
+                selected_status = 'SELECTED_ZERO_AUTH_LOCAL'
+            else:
+                reason = 'APPROVED_OFFICIAL_ROUTE_REQUIRED'
         elif channel == 'youtube':
-            reason = 'AUTHORIZED_API_OR_TRANSCRIPT_ROUTE_REQUIRED'
+            if local_zero_auth:
+                selected_status = 'SELECTED_ZERO_AUTH_LOCAL'
+            else:
+                reason = 'AUTHORIZED_API_OR_TRANSCRIPT_ROUTE_REQUIRED'
         else:
             decision = capabilities.assess(channel, row.get('operation', 'search'))
             if decision['decision'] in {'EXCLUDE', 'DEFER_TEMPORARY'}:
@@ -33,7 +60,7 @@ def select_platform_queries(request, queries, *, capabilities=None):
         if not reason and channel in channels:
             reason = 'PLATFORM_DIVERSITY_LIMIT'
         decisions.append({'channel': channel, 'operation': row.get('operation', 'search'),
-                          'query_id': row.get('query_id'), 'status': reason or 'SELECTED_NOT_YET_SUBMITTED'})
+                          'query_id': row.get('query_id'), 'status': reason or selected_status})
         if not reason:
             channels.add(channel)
             selected.append(row)

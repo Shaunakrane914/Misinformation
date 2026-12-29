@@ -37,9 +37,12 @@ def build_answer(report, data):
     elif report.agent == "trending":
         from backend.services.research.temporal_guard import requested_trending_window
         observed_window = (data.get("retrieval_trace") or {}).get("trending_window_hours")
-        window = (observed_window if type(observed_window) in (int, float) and 1 <= observed_window <= 168
-                  else requested_trending_window(report.query))
-        summary = f"{len(selected)} cited coverage passage(s) qualified under the requested {window:g}-hour window. Reporting volume does not establish popularity or narrative acceleration."
+        if observed_window is not None and type(observed_window) in (int, float) and float(observed_window) <= 0.0:
+            summary = f"{len(selected)} cited coverage passage(s) across all observed dates (newest first). Reporting volume does not establish popularity or narrative acceleration."
+        else:
+            window = (observed_window if type(observed_window) in (int, float) and 1 <= observed_window <= 168
+                      else requested_trending_window(report.query))
+            summary = f"{len(selected)} cited coverage passage(s) qualified under the requested {window:g}-hour window. Reporting volume does not establish popularity or narrative acceleration."
         gaps += ["Repeated comparable attention observations are needed to measure a trend."]
         action = "Review the dated reports and their event dates; compare a later observation over the same source set to assess attention change."
     else:
@@ -50,7 +53,15 @@ def build_answer(report, data):
     observations = []
     if report.next_steps and report.next_steps[0].startswith("Acquire and review the original report:"):
         action = report.next_steps[0]  # an observed task-specific lead is more actionable than generic advice
-    for passage in sorted(selected, key=lambda p: p.get("evidence_id") not in primary_ids)[:3]:
+    if report.agent == "trending":
+        from backend.services.research.temporal_guard import temporal_guard as _tg
+        def _obs_sort_key(p):
+            dt = _tg.normalize_timestamp(p.get("published_at"))
+            return (1 if dt is not None else 0, dt.timestamp() if dt is not None else 0.0)
+        top_passages = sorted(selected, key=_obs_sort_key, reverse=True)[:3]
+    else:
+        top_passages = sorted(selected, key=lambda p: p.get("evidence_id") not in primary_ids)[:3]
+    for passage in top_passages:
         observations.append({key: passage.get(key) for key in ("text", "evidence_id", "passage_id", "source_url", "published_at", "attribution", "content_role", "start", "end", "captured_text_sha256")})
     return {"summary": summary, "observations": observations, "gaps": gaps,
         "next_action": action, "task_passages": len(selected),

@@ -31,6 +31,11 @@ from backend.services.agent_reach.native.normalizer import native_normalizer
 from backend.services.agent_reach.native.source_discovery import extract_x_source
 from backend.services.url_validator import validate_url_safe
 from backend.infrastructure.acquisition.network.budget import remaining_timeout
+from backend.infrastructure.acquisition.network.http import (
+    ProviderHTTPError,
+    decode_bounded_http_body,
+    fetch_public_http,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,37 +68,39 @@ def fetch_fxtwitter_status(
     else:
         url = f"{FXTWITTER_BASE}/{handle}/status/{clean_sid}"
 
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-            "Accept": "application/json",
-        },
-    )
+    headers = {
+        "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+        "Accept": "application/json",
+    }
     for attempt in range(2):
         try:
-            started = time.perf_counter()
-            with urllib.request.urlopen(req, timeout=remaining_timeout(min(5.0, DEFAULT_HTTP_TIMEOUT))) as resp:
-                raw_body = resp.read()
-                data = json.loads(raw_body.decode("utf-8"))
-                if data.get("code") == 200 and data.get("tweet"):
-                    frag = native_normalizer.normalize_fxtwitter_tweet(data["tweet"])
-                    if frag:
-                        frag.raw_metadata["transport"] = {
-                            "network_observed_this_attempt": True,
-                            "endpoint": url,
-                            "http_status": getattr(resp, "status", None),
-                            "content_type": resp.headers.get("Content-Type") if getattr(resp, "headers", None) else None,
-                            "raw_body_bytes": len(raw_body),
-                            "network_latency_ms": int((time.perf_counter() - started) * 1000),
-                            "cache_status": "CACHE_MISS",
-                            "rate_limit_remaining": resp.headers.get("X-RateLimit-Remaining") if getattr(resp, "headers", None) else None,
-                        }
-                        set_c(cache_key, frag)
-                        return frag
+            response = fetch_public_http(
+                url,
+                headers=headers,
+                timeout=remaining_timeout(min(5.0, DEFAULT_HTTP_TIMEOUT)),
+                max_bytes=512_000,
+                max_attempts=1,
+            )
+            raw_body = decode_bounded_http_body(response)
+            data = json.loads(raw_body.decode("utf-8"))
+            if data.get("code") == 200 and data.get("tweet"):
+                frag = native_normalizer.normalize_fxtwitter_tweet(data["tweet"])
+                if frag:
+                    frag.raw_metadata["transport"] = {
+                        "network_observed_this_attempt": True,
+                        "endpoint": response.endpoint,
+                        "http_status": response.status_code,
+                        "content_type": response.content_type,
+                        "raw_body_bytes": len(raw_body),
+                        "network_latency_ms": response.latency_ms,
+                        "cache_status": "CACHE_MISS",
+                        "rate_limit_remaining": response.headers.get("X-RateLimit-Remaining") if response.headers else None,
+                    }
+                    set_c(cache_key, frag)
+                    return frag
             break
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 503) and attempt == 0:
+        except ProviderHTTPError as e:
+            if e.status_code in (429, 503) and attempt == 0:
                 time.sleep(0.5)
                 continue
             logger.debug(f"[TwitterAdapter] FxTwitter status fetch failed for {user}/{status_id}: {e}")
@@ -123,37 +130,39 @@ def fetch_fxtwitter_profile(
         return cached_copy
 
     url = f"{FXTWITTER_BASE}/{clean_user}"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-            "Accept": "application/json",
-        },
-    )
+    headers = {
+        "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+        "Accept": "application/json",
+    }
     for attempt in range(2):
         try:
-            started = time.perf_counter()
-            with urllib.request.urlopen(req, timeout=remaining_timeout(min(5.0, DEFAULT_HTTP_TIMEOUT))) as resp:
-                raw_body = resp.read()
-                data = json.loads(raw_body.decode("utf-8"))
-                if data.get("code") == 200 and data.get("user"):
-                    frag = native_normalizer.normalize_fxtwitter_profile(data["user"])
-                    if frag:
-                        frag.raw_metadata["transport"] = {
-                            "network_observed_this_attempt": True,
-                            "endpoint": url,
-                            "http_status": getattr(resp, "status", None),
-                            "content_type": resp.headers.get("Content-Type") if getattr(resp, "headers", None) else None,
-                            "raw_body_bytes": len(raw_body),
-                            "network_latency_ms": int((time.perf_counter() - started) * 1000),
-                            "cache_status": "CACHE_MISS",
-                            "rate_limit_remaining": resp.headers.get("X-RateLimit-Remaining") if getattr(resp, "headers", None) else None,
-                        }
-                        set_c(cache_key, frag)
-                        return frag
+            response = fetch_public_http(
+                url,
+                headers=headers,
+                timeout=remaining_timeout(min(5.0, DEFAULT_HTTP_TIMEOUT)),
+                max_bytes=512_000,
+                max_attempts=1,
+            )
+            raw_body = decode_bounded_http_body(response)
+            data = json.loads(raw_body.decode("utf-8"))
+            if data.get("code") == 200 and data.get("user"):
+                frag = native_normalizer.normalize_fxtwitter_profile(data["user"])
+                if frag:
+                    frag.raw_metadata["transport"] = {
+                        "network_observed_this_attempt": True,
+                        "endpoint": response.endpoint,
+                        "http_status": response.status_code,
+                        "content_type": response.content_type,
+                        "raw_body_bytes": len(raw_body),
+                        "network_latency_ms": response.latency_ms,
+                        "cache_status": "CACHE_MISS",
+                        "rate_limit_remaining": response.headers.get("X-RateLimit-Remaining") if response.headers else None,
+                    }
+                    set_c(cache_key, frag)
+                    return frag
             break
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 503) and attempt == 0:
+        except ProviderHTTPError as e:
+            if e.status_code in (429, 503) and attempt == 0:
                 time.sleep(0.5)
                 continue
             logger.debug(f"[TwitterAdapter] FxTwitter profile fetch failed for {clean_user}: {e}")
@@ -190,25 +199,28 @@ class TwitterAdapter(PlatformAdapter):
         if cached:
             return cached
 
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
-                "Accept": "application/json",
-            },
-        )
+        headers = {
+            "User-Agent": "AegisAgentReach/3.0 (Zero-Auth Public Evidence Mirror)",
+            "Accept": "application/json",
+        }
 
         for attempt in range(max_retries):
             try:
-                with urllib.request.urlopen(req, timeout=remaining_timeout(5.0)) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    social_cache.set(cache_key, data)
-                    return data
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 503) and attempt < max_retries - 1:
+                response = fetch_public_http(
+                    url,
+                    headers=headers,
+                    timeout=remaining_timeout(5.0),
+                    max_bytes=512_000,
+                    max_attempts=1,
+                )
+                data = json.loads(decode_bounded_http_body(response).decode("utf-8"))
+                social_cache.set(cache_key, data)
+                return data
+            except ProviderHTTPError as e:
+                if e.status_code in (429, 503) and attempt < max_retries - 1:
                     time.sleep(0.5 * (attempt + 1))
                     continue
-                logger.debug(f"[TwitterAdapter] FxTwitter HTTP {e.code} for {clean_path}: {e}")
+                logger.debug(f"[TwitterAdapter] FxTwitter HTTP {e.status_code} for {clean_path}: {e}")
                 break
             except Exception as e:
                 logger.debug(f"[TwitterAdapter] FxTwitter error for {clean_path}: {e}")

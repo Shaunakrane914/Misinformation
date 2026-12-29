@@ -261,20 +261,35 @@
         }
       }
 
+      const REG_HOSTS = [
+        'sec.gov', 'bseindia.com', 'nseindia.com', 'sebi.gov.in', 'rbi.org.in',
+        'pib.gov.in', 'fda.gov', 'cdc.gov', 'who.int', 'gov.uk', 'ec.europa.eu',
+        'mca.gov.in', 'justice.gov', 'ftc.gov'
+      ];
+      const NEWS_HOSTS = [
+        'reuters.com', 'bloomberg.com', 'apnews.com', 'bbc.com', 'bbc.co.uk',
+        'ft.com', 'wsj.com', 'nytimes.com', 'theguardian.com', 'cnbc.com',
+        'livemint.com', 'thehindu.com', 'economictimes.indiatimes.com',
+        'indianexpress.com', 'moneycontrol.com', 'business-standard.com',
+        'ndtv.com', 'hindustantimes.com', 'ptinews.com', 'aninews.in'
+      ];
+      const matchesHost = (h, list) => list.some(dom => h === dom || h.endsWith('.' + dom));
+
       for (const e of items) {
         const rawUrl = (e.url || '').toLowerCase();
         const host = getHostname(e.url) || (e.domain || e.publisher_host || '').toLowerCase();
         const pub = (e.publisher || e.domain || '').toLowerCase();
 
-        const isRegulatory = host === 'sec.gov' || host.endsWith('.sec.gov') || pub.includes('edgar') || pub.includes('regulatory') || rawUrl.includes('sec.gov');
+        const isRegulatory = matchesHost(host, REG_HOSTS) || host.endsWith('.gov') || host.endsWith('.gov.in') ||
+                             pub.includes('edgar') || pub.includes('regulatory') || rawUrl.includes('sec.gov');
         const isSocial = host === 'twitter.com' || host.endsWith('.twitter.com') ||
                          host === 'x.com' || host.endsWith('.x.com') ||
                          host === 'reddit.com' || host.endsWith('.reddit.com') ||
                          host === 'youtube.com' || host.endsWith('.youtube.com');
         const isNews = !isRegulatory && !isSocial && (
+          matchesHost(host, NEWS_HOSTS) ||
           pub.includes('bbc') || pub.includes('reuters') || pub.includes('apnews') ||
-          pub.includes('bloomberg') || host.includes('reuters.com') || host.includes('bloomberg.com') ||
-          pub.includes('news')
+          pub.includes('bloomberg') || pub.includes('news')
         );
 
         if (isRegulatory) counts.regulatory++;

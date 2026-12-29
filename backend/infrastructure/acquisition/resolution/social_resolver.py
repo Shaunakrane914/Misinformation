@@ -39,6 +39,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from backend.infrastructure.acquisition.network.http import (
+    decode_bounded_http_body,
+    fetch_public_http,
+)
 from backend.services.agent_reach.channels import EvidenceFragment, RetrievalMode
 
 logger = logging.getLogger(__name__)
@@ -294,12 +298,17 @@ class WikidataXResolver:
             f"https://www.wikidata.org/w/api.php?action=wbsearchentities&"
             f"search={urllib.parse.quote(entity_query)}&language=en&format=json&limit=6"
         )
-        req = urllib.request.Request(search_url, headers={"User-Agent": WIKIDATA_USER_AGENT})
         search_data = None
         try:
             from backend.infrastructure.acquisition.network.budget import remaining_timeout
-            with urllib.request.urlopen(req, timeout=remaining_timeout(min(5.0, self.timeout))) as resp:
-                search_data = json.loads(resp.read().decode("utf-8"))
+            resp = fetch_public_http(
+                search_url,
+                headers={"User-Agent": WIKIDATA_USER_AGENT},
+                timeout=remaining_timeout(min(5.0, self.timeout)),
+                max_bytes=512_000,
+                max_attempts=1,
+            )
+            search_data = json.loads(decode_bounded_http_body(resp).decode("utf-8"))
         except Exception as e:
             logger.debug(f"[WikidataXResolver] Entity search failed for '{entity_query}': {e}")
             return []
@@ -344,12 +353,17 @@ class WikidataXResolver:
             f"https://www.wikidata.org/w/api.php?action=wbgetentities&"
             f"ids={'|'.join(top_ids)}&props=claims|labels|descriptions|aliases&format=json"
         )
-        req2 = urllib.request.Request(claims_url, headers={"User-Agent": WIKIDATA_USER_AGENT})
         entities_data = {}
         try:
             from backend.infrastructure.acquisition.network.budget import remaining_timeout
-            with urllib.request.urlopen(req2, timeout=remaining_timeout(min(5.0, self.timeout))) as resp:
-                entities_data = json.loads(resp.read().decode("utf-8")).get("entities", {})
+            resp2 = fetch_public_http(
+                claims_url,
+                headers={"User-Agent": WIKIDATA_USER_AGENT},
+                timeout=remaining_timeout(min(5.0, self.timeout)),
+                max_bytes=512_000,
+                max_attempts=1,
+            )
+            entities_data = json.loads(decode_bounded_http_body(resp2).decode("utf-8")).get("entities", {})
         except Exception as e:
             logger.debug(f"[WikidataXResolver] Claims fetch failed for {top_ids}: {e}")
             return []

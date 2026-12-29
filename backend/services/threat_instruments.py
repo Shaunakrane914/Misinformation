@@ -153,7 +153,7 @@ def simulate_hawkes_contagion(
         raise ValueError("Either topic or claim must be provided for Hawkes contagion analysis.")
 
     # Deterministic example parameters; these are not fitted observations.
-    seed_val = int(hashlib.md5(text.encode("utf-8")).hexdigest()[:8], 16)
+    seed_val = int(hashlib.md5(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16)
 
     # Base background intensity (spontaneous submissions)
     mu = round(0.5 + ((seed_val % 40) / 100.0), 2)

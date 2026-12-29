@@ -26,6 +26,29 @@
       .replace(/'/g, '&#039;');
   }
 
+  function safeUrl(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!/^https?:\/\//i.test(trimmed)) return '';
+    try {
+      const parsed = new URL(trimmed);
+      return ['http:', 'https:'].includes(parsed.protocol) && parsed.hostname &&
+        !parsed.username && !parsed.password ? parsed.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function safeHostname(urlStr, fallback) {
+    const clean = safeUrl(urlStr);
+    if (!clean) return fallback;
+    try {
+      return new URL(clean).hostname;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
   function formatChars(count) {
     if (!count) return '0 chars';
     return count > 1000 ? `${(count / 1000).toFixed(1)}k chars` : `${count} chars`;
@@ -118,35 +141,35 @@
         <div class="forensic-explorer-root">
           <!-- 1. Forensic Funnel Ribbon -->
           <div class="fe-funnel-ribbon" role="region" aria-label="Investigation Pipeline Metrics">
-            <div class="fe-funnel-step" data-tab="audit" title="Multi-angle queries decomposed by domain planner">
+            <button type="button" class="fe-funnel-step" data-tab="audit" title="Multi-angle queries decomposed by domain planner">
               <span class="fe-f-val">${formatMetric(funnel.queries_planned != null ? funnel.queries_planned : funnel.queries_executed)}</span>
               <span class="fe-f-lbl">QUERIES</span>
-            </div>
-            <div class="fe-f-arrow">→</div>
-            <div class="fe-funnel-step" data-tab="audit" title="Raw evidence fragments collected across active backends">
+            </button>
+            <div class="fe-f-arrow" aria-hidden="true">→</div>
+            <button type="button" class="fe-funnel-step" data-tab="audit" title="Raw evidence fragments collected across active backends">
               <span class="fe-f-val">${formatMetric(funnel.candidates_found)}</span>
               <span class="fe-f-lbl">DISCOVERED</span>
-            </div>
-            <div class="fe-f-arrow">→</div>
-            <div class="fe-funnel-step" data-tab="groups" title="Independent publishing groups after wire deduplication">
+            </button>
+            <div class="fe-f-arrow" aria-hidden="true">→</div>
+            <button type="button" class="fe-funnel-step" data-tab="groups" title="Independent publishing groups after wire deduplication">
               <span class="fe-f-val">${formatMetric(funnel.independent_groups_count != null ? funnel.independent_groups_count : groups.length)}</span>
               <span class="fe-f-lbl">INDEP GROUPS</span>
-            </div>
-            <div class="fe-f-arrow">→</div>
-            <div class="fe-funnel-step fe-step-read" data-tab="sources" title="Full articles retrieved and parsed (2.5k–25k characters)">
+            </button>
+            <div class="fe-f-arrow" aria-hidden="true">→</div>
+            <button type="button" class="fe-funnel-step fe-step-read" data-tab="sources" title="Full articles retrieved and parsed (2.5k–25k characters)">
               <span class="fe-f-val">${formatMetric(funnel.deep_reads_count != null ? funnel.deep_reads_count : deepSources.length)}</span>
               <span class="fe-f-lbl">DEEP READ</span>
-            </div>
-            <div class="fe-f-arrow">→</div>
-            <div class="fe-funnel-step fe-step-primary" data-tab="primaries" title="Escalated regulatory filings (BSE/NSE/SEC) & official IR">
+            </button>
+            <div class="fe-f-arrow" aria-hidden="true">→</div>
+            <button type="button" class="fe-funnel-step fe-step-primary" data-tab="primaries" title="Escalated regulatory filings (BSE/NSE/SEC) & official IR">
               <span class="fe-f-val">${formatMetric(funnel.primary_sources_count != null ? funnel.primary_sources_count : primaries.length)}</span>
               <span class="fe-f-lbl">PRIMARIES</span>
-            </div>
-            <div class="fe-f-arrow">→</div>
-            <div class="fe-funnel-step fe-step-findings" data-tab="findings" title="Synthesized forensic findings with verified provenance">
+            </button>
+            <div class="fe-f-arrow" aria-hidden="true">→</div>
+            <button type="button" class="fe-funnel-step fe-step-findings" data-tab="findings" title="Synthesized forensic findings with verified provenance">
               <span class="fe-f-val">${formatMetric(findings.length || funnel.findings_count)}</span>
               <span class="fe-f-lbl">FINDINGS</span>
-            </div>
+            </button>
           </div>
 
           <!-- 2. Source Explorer Tabs Header -->
@@ -277,13 +300,14 @@
         <div class="fe-sources-list">
           ${sources.map((s, idx) => {
             const sId = s.id || `ev_read_${idx + 1}`;
-            const domain = s.domain || (s.url ? new URL(s.url).hostname : 'web');
+            const domain = s.domain || safeHostname(s.url, 'web');
             const authScoreStr = s.authority_score !== undefined ? `Tier: ${Math.round(s.authority_score * 100)}% Authority` : 'Authority uncalibrated';
             const role = s.source_role || s.role || 'Unknown';
             const charCount = s.content ? s.content.length : (s.word_count ? s.word_count * 6 : 0);
             const mode = s.retrieval_mode || (s.provenance && s.provenance.retrieval_mode) || 'Unknown';
             const backend = s.native_backend_id || (s.provenance && s.provenance.native_backend_id) || 'Unknown';
             const fallbackReason = s.fallback_reason || (s.provenance && s.provenance.fallback_reason) || null;
+            const destUrl = safeUrl(s.canonical_url || s.url);
 
             let modeBadge = '';
             if (mode === 'unauthenticated_syndicated_fallback') {
@@ -306,7 +330,7 @@
 
             return `
               <div class="fe-source-accordion" id="source_${escapeHtml(sId)}">
-                <div class="fe-s-header" onclick="this.parentElement.classList.toggle('open')">
+                <button type="button" class="fe-s-header" aria-expanded="false" onclick="const open = this.parentElement.classList.toggle('open'); this.setAttribute('aria-expanded', String(open));">
                   <div class="fe-s-title-group">
                     <span class="fe-s-idx">#${idx + 1}</span>
                     <span class="fe-badge fe-badge-tier">${escapeHtml(authScoreStr)}</span>
@@ -316,12 +340,12 @@
                   </div>
                   <div class="fe-s-meta-right">
                     <span class="fe-s-chars">${formatChars(charCount)}</span>
-                    <span class="fe-s-chevron">▾</span>
+                    <span class="fe-s-chevron" aria-hidden="true">▾</span>
                   </div>
-                </div>
+                </button>
                 <div class="fe-s-body">
                   <div class="fe-s-body-meta">
-                    <div><strong>Destination URL:</strong> <a href="${escapeHtml(s.canonical_url || s.url)}" target="_blank" rel="noopener noreferrer" class="fe-link">${escapeHtml(s.canonical_url || s.url)} ↗</a></div>
+                    <div><strong>Destination URL:</strong> ${destUrl ? `<a href="${escapeHtml(destUrl)}" target="_blank" rel="noopener noreferrer" class="fe-link">${escapeHtml(destUrl)} ↗</a>` : '<span>No safe source URL available</span>'}</div>
                     <div><strong>Role & Provenance:</strong> <span class="fe-tag">${escapeHtml(role)}</span> • ${escapeHtml(mode)} via ${escapeHtml(backend)}</div>
                     ${s.published || s.published_at ? `<div><strong>Published:</strong> ${escapeHtml(s.published || s.published_at)}</div>` : ''}
                   </div>
@@ -360,7 +384,8 @@
       return `
         <div class="fe-primaries-grid">
           ${primaries.map((p, idx) => {
-            const domain = p.domain || (p.url ? new URL(p.url).hostname : 'official');
+            const domain = p.domain || safeHostname(p.url, 'official');
+            const pUrl = safeUrl(p.url);
             return `
               <div class="fe-primary-card">
                 <div class="fe-pcard-header">
@@ -372,9 +397,9 @@
                   <strong>Escalation Basis:</strong> ${escapeHtml(p.escalation_reason || 'Verified statutory or corporate authority domain')}
                 </div>
                 <div class="fe-pcard-link">
-                  <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="fe-btn-link">
+                  ${pUrl ? `<a href="${escapeHtml(pUrl)}" target="_blank" rel="noopener noreferrer" class="fe-btn-link">
                     Open Official Document ↗
-                  </a>
+                  </a>` : '<span class="fe-pcard-domain">Safe document URL unavailable</span>'}
                 </div>
               </div>
             `;
@@ -414,13 +439,16 @@
                 </div>
                 ${g.articles && g.articles.length > 0 ? `
                   <ul class="fe-group-items">
-                    ${g.articles.map(art => `
+                    ${g.articles.map(art => {
+                      const artUrl = safeUrl(art.url);
+                      const label = escapeHtml(art.title || art.domain || 'Clustered Article');
+                      return `
                       <li>
-                        <a href="${escapeHtml(art.url)}" target="_blank" rel="noopener noreferrer" class="fe-link">
-                          ${escapeHtml(art.title || art.domain || 'Clustered Article')}
-                        </a>
-                      </li>
-                    `).join('')}
+                        ${artUrl ? `<a href="${escapeHtml(artUrl)}" target="_blank" rel="noopener noreferrer" class="fe-link">
+                          ${label}
+                        </a>` : `<span>${label}</span>`}
+                      </li>`;
+                    }).join('')}
                   </ul>
                 ` : ''}
               </div>
@@ -490,8 +518,8 @@
     }
 
     renderGraphTab(rawGraph) {
-      const nodes = rawGraph.nodes || [];
-      const edges = rawGraph.edges || [];
+      const nodes = Array.isArray(rawGraph && rawGraph.nodes) ? rawGraph.nodes.filter(n => n && typeof n === 'object') : [];
+      const edges = Array.isArray(rawGraph && rawGraph.edges) ? rawGraph.edges.filter(e => e && typeof e === 'object') : [];
 
       if (nodes.length === 0) {
         return `
@@ -502,46 +530,93 @@
         `;
       }
 
+      const displayNodes = nodes.slice(0, 18);
+      const width = 680;
+      const height = Math.max(280, Math.min(480, 160 + displayNodes.length * 16));
+      const cx = width / 2;
+      const cy = height / 2;
+      const rx = Math.min(240, width * 0.36);
+      const ry = Math.min(130, height * 0.34);
+
+      const colorByType = t => {
+        const key = String(t || '').toLowerCase();
+        if (key.includes('claim')) return '#00e5ff';
+        if (key.includes('primary') || key.includes('filing')) return '#10b981';
+        if (key.includes('refut') || key.includes('contradict')) return '#f43f5e';
+        if (key.includes('wire') || key.includes('syndicat')) return '#f59e0b';
+        return '#818cf8';
+      };
+
+      const nodePos = new Map();
+      displayNodes.forEach((node, idx) => {
+        const id = String(node.id || `node_${idx}`);
+        let x = cx;
+        let y = cy;
+        if (displayNodes.length > 1) {
+          if (idx === 0 && String(node.type || '').toLowerCase().includes('claim')) {
+            x = cx;
+            y = cy;
+          } else {
+            const ringCount = String(displayNodes[0].type || '').toLowerCase().includes('claim')
+              ? Math.max(1, displayNodes.length - 1)
+              : displayNodes.length;
+            const ringIdx = String(displayNodes[0].type || '').toLowerCase().includes('claim') ? idx - 1 : idx;
+            const angle = (ringIdx / ringCount) * Math.PI * 2 - Math.PI / 2;
+            x = cx + Math.cos(angle) * rx;
+            y = cy + Math.sin(angle) * ry;
+          }
+        }
+        nodePos.set(id, {
+          x: Number(x.toFixed(1)),
+          y: Number(y.toFixed(1)),
+          label: String(node.label || node.title || id),
+          color: colorByType(node.type),
+        });
+      });
+
+      const edgeElements = edges.slice(0, 36).map(edge => {
+        const src = nodePos.get(String(edge.source || edge.from || ''));
+        const dst = nodePos.get(String(edge.target || edge.to || ''));
+        if (!src || !dst) return '';
+        const rel = String(edge.relation || edge.label || edge.type || '');
+        const mx = ((src.x + dst.x) / 2).toFixed(1);
+        const my = ((src.y + dst.y) / 2 - 4).toFixed(1);
+        const stroke = /refut|contradict/i.test(rel) ? 'rgba(244, 63, 94, 0.7)' : 'rgba(0, 229, 255, 0.5)';
+        return `
+          <line x1="${src.x}" y1="${src.y}" x2="${dst.x}" y2="${dst.y}" stroke="${stroke}" stroke-width="1.8" marker-end="url(#feArrow)"/>
+          ${rel ? `<text x="${mx}" y="${my}" fill="#cbd5e1" font-size="9" font-family="monospace" text-anchor="middle">${escapeHtml(rel.slice(0, 22))}</text>` : ''}
+        `;
+      }).join('');
+
+      const nodeElements = [...nodePos.entries()].map(([id, n]) => {
+        const shortLabel = n.label.length > 26 ? n.label.slice(0, 25) + '…' : n.label;
+        return `
+          <g class="fe-graph-node" data-node-id="${escapeHtml(id)}">
+            <title>${escapeHtml(n.label)}</title>
+            <circle cx="${n.x}" cy="${n.y}" r="20" fill="#0c1018" stroke="${n.color}" stroke-width="2"/>
+            <text x="${n.x}" y="${(n.y + 32).toFixed(1)}" fill="#e2e8f0" font-size="10" font-family="monospace" text-anchor="middle">${escapeHtml(shortLabel)}</text>
+          </g>
+        `;
+      }).join('');
+
       return `
         <div class="fe-graph-wrap">
           <div class="fe-graph-header">
-            <strong>Cytoscape Forensic DAG:</strong> ${nodes.length} Nodes • ${edges.length} Edges
+            <strong>Evidence Provenance Graph:</strong> ${nodes.length} Node(s) • ${edges.length} Edge(s)
           </div>
           <div class="fe-graph-viewport" id="feGraphCanvasWrap">
-            <svg class="fe-graph-svg" width="100%" height="280" viewBox="0 0 600 280">
-              <!-- Render lightweight schematic nodes -->
+            <svg class="fe-graph-svg" width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evidence provenance graph with ${nodes.length} nodes and ${edges.length} edges">
               <defs>
-                <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="rgba(0, 229, 255, 0.4)"/>
+                <marker id="feArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="rgba(0, 229, 255, 0.6)"/>
                 </marker>
               </defs>
-              <g class="fe-graph-elements">
-                <!-- Schema visual flow -->
-                <line x1="80" y1="140" x2="220" y2="140" stroke="rgba(0, 229, 255, 0.4)" stroke-width="2" marker-end="url(#arrow)"/>
-                <line x1="260" y1="140" x2="380" y2="90" stroke="rgba(0, 229, 255, 0.4)" stroke-width="2" marker-end="url(#arrow)"/>
-                <line x1="260" y1="140" x2="380" y2="190" stroke="rgba(0, 229, 255, 0.4)" stroke-width="2" marker-end="url(#arrow)"/>
-                <line x1="420" y1="90" x2="520" y2="140" stroke="rgba(16, 185, 129, 0.5)" stroke-width="2" marker-end="url(#arrow)"/>
-                <line x1="420" y1="190" x2="520" y2="140" stroke="rgba(16, 185, 129, 0.5)" stroke-width="2" marker-end="url(#arrow)"/>
-
-                <circle cx="60" cy="140" r="26" fill="#0c1018" stroke="#00e5ff" stroke-width="2"/>
-                <text x="60" y="144" fill="#00e5ff" font-size="10" font-family="JetBrains Mono" text-anchor="middle">Claim</text>
-
-                <circle cx="240" cy="140" r="24" fill="#0c1018" stroke="#818cf8" stroke-width="2"/>
-                <text x="240" y="144" fill="#818cf8" font-size="9" font-family="JetBrains Mono" text-anchor="middle">Plan</text>
-
-                <circle cx="400" cy="90" r="24" fill="#0c1018" stroke="#10b981" stroke-width="2"/>
-                <text x="400" y="94" fill="#10b981" font-size="9" font-family="JetBrains Mono" text-anchor="middle">Primary</text>
-
-                <circle cx="400" cy="190" r="24" fill="#0c1018" stroke="#f59e0b" stroke-width="2"/>
-                <text x="400" y="194" fill="#f59e0b" font-size="9" font-family="JetBrains Mono" text-anchor="middle">DeepRead</text>
-
-                <circle cx="540" cy="140" r="26" fill="#0c1018" stroke="#10b981" stroke-width="2"/>
-                <text x="540" y="144" fill="#10b981" font-size="9" font-family="JetBrains Mono" text-anchor="middle">Finding</text>
-              </g>
+              <g class="fe-graph-edges">${edgeElements}</g>
+              <g class="fe-graph-nodes">${nodeElements}</g>
             </svg>
           </div>
           <div class="fe-graph-footer">
-            <span>Provenance Chain: <code>Claim → Decomposition Plan → Verified Sources → Grounded Verdict</code></span>
+            <span>Rendered dynamically from retrieved corpus nodes and edges${nodes.length > displayNodes.length ? ` (showing first ${displayNodes.length} of ${nodes.length})` : ''}.</span>
           </div>
         </div>
       `;

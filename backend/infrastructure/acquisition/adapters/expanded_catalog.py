@@ -53,8 +53,21 @@ class ExpandedSourceChannel(Channel):
 
     def search(self, query, limit=3, **kwargs):
         key, separator, subject = query.partition("|")
-        if not separator or key not in ADAPTERS:
+        if not separator or (key not in ADAPTERS and key != "factcheck_rss"):
             raise ValueError("Explicit supported adapter selector required")
+        if key == "factcheck_rss":
+            adapter = get_expanded_adapters()["factcheck"]
+            with capture_adapter_fetches() as observations:
+                candidates = adapter.discover_rss(subject[:300], limit=min(3, max(0, limit)))
+            return [EvidenceFragment(platform="factcheck_rss", channel_name=self.name, url=c.canonical_url or c.url,
+                title=c.title, snippet=c.snippet, content="", content_depth="INDEX_SNIPPET",
+                published=c.metadata.get("discovery_published_at", ""),
+                author=c.metadata.get("discovery_author", ""),
+                query_id=kwargs.get("query_id", ""), query_class=kwargs.get("query_class", "expanded_discovery"),
+                query_text=query, native_backend_id="accredited_factcheck_rss", retrieval_mode="rss_feed",
+                raw_metadata={**c.metadata, "expanded_adapter": "factcheck_rss",
+                              "adapter_fetch_observations": observations[:12]})
+                    for c in candidates]
         if policy_status(key):
             raise PermissionError(policy_status(key))
         adapter = get_expanded_adapters()[key]
@@ -133,19 +146,32 @@ def _index_provenance(metadata):
 
 
 def expanded_query(request, research_context=None):
+    import os as _os
+    import re as _re
+    from backend.infrastructure.acquisition.network.host_control import host_cooldown_remaining
     topics = set((research_context or {}).get('topics', []))
     if request.domain == 'personal' and topics & {'bollywood', 'regional_cinema', 'film', 'hollywood', 'cricket', 'sports', 'politics', 'elections'}:
         # A generic newsletter adapter is not a default celebrity/sports source.
         return None
     key = DOMAIN_DISCOVERY.get(request.domain)
+    local_zero_auth = _os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
+    if key == 'factcheck' and local_zero_auth and not _os.getenv("GOOGLE_FACTCHECK_API_KEY", "").strip():
+        key = 'factcheck_rss'
+    elif key == 'gdelt' and host_cooldown_remaining("api.gdeltproject.org") > 0:
+        key = 'news_wires'
     if request.domain == 'brand' and any(word in (getattr(request, 'intent', '') + ' ' + (getattr(request, 'extra_params', {}) or {}).get('claim_text', '')).lower()
                                         for word in ('recall', 'safety', 'hazard')):
         key = 'cpsc_recalls'
     # GOV.UK API adapter remains explicit-pilot only pending retained body proof.
     if not key:
         return None
+    subject = request.target
+    if key == 'yahoo_finance':
+        ticker_match = _re.search(r'\(([A-Z0-9._-]{1,18})\)', subject or '')
+        if ticker_match:
+            subject = ticker_match.group(1)
     return {"channel": "expanded_sources", "operation": "search", "query_id": "expanded_01",
-            "query_class": "expanded_discovery", "query_text": key + "|" + request.target,
+            "query_class": "expanded_discovery", "query_text": key + "|" + subject,
             "basis": "BOUNDED_ADAPTER_DISCOVERY_NOT_EVIDENCE"}
 
 

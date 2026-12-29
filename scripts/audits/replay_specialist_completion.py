@@ -112,6 +112,7 @@ def replay(payload, agent, subject, *, reference_time=None, category=None, query
         request["category"] = category or "technology"
     # Existing quote bytes or honest absence are replayed; no new quote lookup.
     with ExitStack() as stack:
+        stack.enter_context(patch.dict(os.environ, {"AEGIS_STREAM_PRESERVE_RAW_POOL": "true"}))
         stack.enter_context(patch("backend.services.research.harvesting.HarvestingEngine.run", side_effect=lambda **_: copy.deepcopy(harvested)))
         stack.enter_context(patch.object(ScoutAgent, "check_stock_impact", return_value=copy.deepcopy(payload.get("stock") or {})))
         generation_guard = stack.enter_context(patch.object(DefaultLLMGateway, "generate_text",

@@ -299,12 +299,18 @@ def test_reddit_discovery_to_mirror_provenance(router, monkeypatch):
         ]
     }
 
+    from backend.infrastructure.acquisition.network.http import BoundedHTTPResponse
+    mock_http_resp = BoundedHTTPResponse(
+        body=json.dumps(mock_post_data).encode("utf-8"),
+        endpoint="https://arctic-shift.photon-reddit.com/api/posts/ids?ids=1b09bqu",
+        status_code=200,
+        content_type="application/json",
+        headers={"content-type": "application/json"},
+        latency_ms=12,
+        attempts=1,
+    )
     with patch.object(router, "_execute_web_search", return_value=mock_search_results):
-        with patch("urllib.request.urlopen") as mock_urlopen:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = json.dumps(mock_post_data).encode("utf-8")
-            mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+        with patch("backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http", return_value=mock_http_resp):
             frags, telem = router.execute_channel_query(
                 platform="reddit",
                 query="deep learning breakthroughs",
@@ -348,12 +354,18 @@ def test_x_discovery_to_mirror_provenance(router):
         }
     }
 
+    from backend.infrastructure.acquisition.network.http import BoundedHTTPResponse
+    mock_http_resp = BoundedHTTPResponse(
+        body=json.dumps(mock_tweet_data).encode("utf-8"),
+        endpoint="https://api.fxtwitter.com/jack/status/20",
+        status_code=200,
+        content_type="application/json",
+        headers={"content-type": "application/json"},
+        latency_ms=12,
+        attempts=1,
+    )
     with patch.object(router, "_execute_web_search", return_value=mock_search_results):
-        with patch("urllib.request.urlopen") as mock_urlopen:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = json.dumps(mock_tweet_data).encode("utf-8")
-            mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+        with patch("backend.infrastructure.acquisition.adapters.social.twitter.fetch_public_http", return_value=mock_http_resp):
             frags, telem = router.execute_channel_query(
                 platform="twitter",
                 query="jack first tweet ever",

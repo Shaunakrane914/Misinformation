@@ -15,8 +15,9 @@ from typing import List, Optional
 from dotenv import load_dotenv
 from backend import __version__
 
-# Ensure base .env is loaded into process
-load_dotenv()
+# Ensure base .env is loaded into process unless explicitly disabled for isolated harnesses
+if os.getenv("AEGIS_DISABLE_DOTENV", "").strip().lower() not in {"1", "true", "yes"}:
+    load_dotenv()
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -41,7 +42,13 @@ class Settings(BaseSettings):
     version: str = Field(default=__version__, description="Semantic service version")
     environment: str = Field(default_factory=lambda: os.getenv("ENVIRONMENT", os.getenv("AEGIS_ENV", "development")).lower())
     port: int = Field(default_factory=lambda: int(os.getenv("PORT", "8000")))
-    allowed_origins: List[str] = Field(default_factory=lambda: [os.getenv("ALLOWED_ORIGIN", "*")])
+    allowed_origins: List[str] = Field(
+        default_factory=lambda: [
+            origin.strip()
+            for origin in os.getenv("ALLOWED_ORIGIN", "*").split(",")
+            if origin.strip()
+        ] or ["*"]
+    )
 
     # 2. Generative AI & LLM Gateway
     gemini_api_key: Optional[str] = Field(default_factory=lambda: os.getenv("GEMINI_API_KEY"))
@@ -113,6 +120,17 @@ class Settings(BaseSettings):
         case_sensitive=False,
         populate_by_name=True,
     )
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def parse_allowed_origins(cls, value) -> List[str]:
+        if isinstance(value, str):
+            origins = [part.strip() for part in value.split(",") if part.strip()]
+            return origins or ["*"]
+        if isinstance(value, (list, tuple, set)):
+            origins = [str(part).strip() for part in value if str(part).strip()]
+            return origins or ["*"]
+        return ["*"]
 
     @field_validator("environment", mode="before")
     @classmethod
@@ -198,6 +216,8 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return the cached singleton Settings instance."""
+    if os.getenv("AEGIS_DISABLE_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
+        return Settings(_env_file=None)
     return Settings()
 
 

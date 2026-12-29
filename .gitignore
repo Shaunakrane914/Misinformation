@@ -42,6 +42,7 @@ port.txt
 /logs/
 
 # Local workspaces and coding-assistant configuration
+/AEGIS_DEEP_AUDIT/
 /.scratch/
 /scratch/
 /.agent/
@@ -73,6 +74,11 @@ port.txt
 /docs/evaluation/results/*
 !/docs/evaluation/results/reranker_benchmark_4ad02c2.json
 !/docs/evaluation/results/welfake_classical_ml_4ad02c2.json
+!/docs/evaluation/results/welfake_classical_ml_aec435d.json
+!/docs/evaluation/results/passage_rankers_v1_v2_eval.json
+!/docs/evaluation/results/passage_rankers_v1_v2_eval.md
+!/docs/evaluation/results/aegis_e2e_rag_eval.json
+!/docs/evaluation/results/http_load_benchmark.json
 !/docs/showcase/
 /docs/showcase/*.md
 /docs/showcase/composition/AGENTS.md

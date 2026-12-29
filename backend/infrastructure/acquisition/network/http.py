@@ -394,9 +394,26 @@ def _fetch_public_http(
     request_headers.setdefault("Accept-Encoding", "identity")
     started = time.perf_counter()
     last_error: Optional[ProviderHTTPError] = None
+    dest_host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    from backend.infrastructure.acquisition.network.host_control import (
+        host_cooldown_remaining,
+        record_host_failure,
+        record_host_success,
+        wait_for_host_slot,
+    )
+    cool_rem = host_cooldown_remaining(dest_host)
+    if cool_rem > 0:
+        raise ProviderHTTPError(
+            f"Host cooldown active for {dest_host} ({int(cool_rem)}s remaining)",
+            endpoint=url,
+            failure_kind="HOST_COOLDOWN",
+            network_observed=False,
+            attempts=0,
+        )
 
     for attempt in range(1, max_attempts + 1):
         attempt_timeout = remaining_timeout(timeout)
+        wait_for_host_slot(dest_host, max_wait=min(attempt_timeout, 5.0))
         reserve_public_request(url)
         redirect_handler = _ValidatingRedirectHandler(max_redirects=max_redirects)
         # Environment proxies must not bypass the destination-address boundary.
@@ -443,6 +460,7 @@ def _fetch_public_http(
                         attempts=attempt,
                     )
                 latency_ms = int((time.perf_counter() - started) * 1000)
+                record_host_success(dest_host)
                 return BoundedHTTPResponse(
                     body=body,
                     endpoint=endpoint,
@@ -481,6 +499,8 @@ def _fetch_public_http(
                 rate_limit_remaining=rate_limit_remaining,
                 rate_limit_reset_at=rate_limit_reset_at,
             )
+            if status == 429:
+                record_host_failure(dest_host, status_code=429, retry_after=retry_after)
             if status in NON_RETRYABLE_STATUS_CODES:
                 raise last_error from error
             if status not in RETRYABLE_STATUS_CODES or attempt >= max_attempts:
@@ -500,6 +520,13 @@ def _fetch_public_http(
             sleep(delay)
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             kind = transport_failure_kind(error)
+            err_msg = str(error).lower()
+            if kind == "TIMEOUT" or "handshake" in err_msg or "_ssl" in err_msg:
+                record_host_failure(
+                    dest_host,
+                    is_timeout=(kind == "TIMEOUT"),
+                    is_tls_timeout=("handshake" in err_msg or "_ssl" in err_msg),
+                )
             last_error = ProviderHTTPError(
                 f"Provider network failure: {kind}",
                 endpoint=url,

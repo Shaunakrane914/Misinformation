@@ -183,10 +183,12 @@ class TestRetrievalTraceAndTelemetry:
 class TestAgentReachDebugApi:
     """Tests for POST /api/agent-reach/debug endpoint."""
 
-    def test_debug_endpoint_payload_structure(self):
+    def test_debug_endpoint_payload_structure(self, monkeypatch):
         from fastapi.testclient import TestClient
         from backend.main import app
+        from backend.api import security
 
+        monkeypatch.setattr(security.settings, "admin_api_token", "debug-test-operator-token")
         client = TestClient(app)
         response = client.post(
             "/api/agent-reach/debug",
@@ -195,7 +197,8 @@ class TestAgentReachDebugApi:
                 "domain": "financial",
                 "max_queries_per_channel": 1,
                 "limit_per_query": 2,
-            }
+            },
+            headers={"Authorization": "Bearer debug-test-operator-token"},
         )
 
         assert response.status_code == 200

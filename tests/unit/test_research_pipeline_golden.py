@@ -293,6 +293,11 @@ def test_research_result_and_replay_match_reviewed_policy(name):
     # or dossier hashes. Keep every earlier manifest intact.
     topic_deltas = json.loads((PHASE9_MANIFEST.parent / "research_topic_source_policy_deltas_20261026.json").read_text(encoding="utf-8"))
     expected = {**expected, **topic_deltas["scenarios"].get(name, {})}
+    # Wave 4 CandidateRanker unification (relevance_gate + pool BM25 + permutation-invariant
+    # diversity attenuation) updates numeric ranking scores while keeping candidate IDs,
+    # candidate hashes, ranked IDs, rejected IDs, finding IDs, and lineage metrics identical.
+    wave4_deltas = json.loads((PHASE9_MANIFEST.parent / "research_wave4_ranker_deltas.json").read_text(encoding="utf-8"))
+    expected = {**expected, **wave4_deltas["scenarios"].get(name, {})}
     if name == "discovery_timeout":
         # Explicit correctness exception: the historical implementation read
         # documents AFTER its deadline. Keep that baseline, but require no reads.

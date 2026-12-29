@@ -47,6 +47,30 @@ CONTRADICTION_PATTERNS = [
 ]
 
 
+# Authoritative regulatory, public-health, and independent fact-checking hosts/labels
+_NON_ISSUER_AUTHORITY_DOMAINS = (
+    "fda.gov", "sec.gov", "cpsc.gov", "ftc.gov", "justice.gov", "doj.gov",
+    "who.int", "cdc.gov", "nih.gov", "gov.uk", "rbi.org.in", "sebi.gov.in",
+    "pib.gov.in", "reuters.com", "apnews.com", "snopes.com", "factcheck.org",
+    "politifact.com", "altnews.in", "boomlive.in",
+)
+_NON_ISSUER_AUTHORITY_LABELS = (
+    "fda", "u.s. fda", "sec", "cpsc", "ftc", "doj", "who", "world health organization",
+    "cdc", "rbi", "sebi", "gov.uk", "reuters", "associated press", "snopes",
+    "factcheck.org", "politifact", "alt news", "boom",
+)
+
+
+def _is_non_issuer_authority(publisher: str, source_url: str) -> bool:
+    pub = (publisher or "").strip().lower()
+    url = (source_url or "").strip().lower()
+    if any(dom in url for dom in _NON_ISSUER_AUTHORITY_DOMAINS):
+        return True
+    return pub in _NON_ISSUER_AUTHORITY_LABELS or any(
+        re.search(rf"\b{re.escape(lbl)}\b", pub) for lbl in ("fda", "sec", "cpsc", "ftc", "doj", "who", "cdc", "rbi", "sebi")
+    )
+
+
 class StanceAnalyzer:
     """Evaluates passage stance and provenance grounding against an atomic claim."""
 
@@ -161,7 +185,18 @@ class StanceAnalyzer:
             if years and max(years) < datetime.now(timezone.utc).year:
                 temporal_match = False
 
-        # 1. Corporate Denial Detection
+        # 1. Authoritative / Independent Contradiction vs. Corporate Denial Detection
+        is_authority = _is_non_issuer_authority(publisher, source_url)
+        has_contradiction = any(re.search(pat, lower_pass, re.I) for pat in CONTRADICTION_PATTERNS)
+
+        if is_authority and (has_contradiction or is_denial) and (alignment == "CONTRADICT" or same_action):
+            rationale = (
+                f"Authoritative or independent record from {publisher} explicitly refutes or confirms "
+                "non-occurrence of the claimed event."
+            )
+            return StanceType.CONTRADICTS, 0.90, False, temporal_match, rationale
+
+        # Corporate Denial Detection (only for non-regulatory / issuer statements)
         if is_denial and (alignment == "CONTRADICT" or same_action):
             # Denials refute the assertion's certainty, but are evidence of a denial
             rationale = (
@@ -171,7 +206,6 @@ class StanceAnalyzer:
             return StanceType.CONTRADICTS, 0.85, True, temporal_match, rationale
 
         # 2. Objective Contradiction Detection
-        has_contradiction = any(re.search(pat, lower_pass, re.I) for pat in CONTRADICTION_PATTERNS)
         if has_contradiction and alignment == "CONTRADICT":
             rationale = "Passage explicitly refutes, debunks, or contradicts the claimed assertion."
             return StanceType.CONTRADICTS, 0.90, False, temporal_match, rationale

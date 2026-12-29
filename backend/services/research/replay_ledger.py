@@ -264,7 +264,13 @@ class ReplayLedger:
             # Retain legacy hash field for old readers; new manifests verify the
             # complete SHA-256 against the exact captured text, not a live page.
             candidate_hashes[c_id] = digest[:16]
-            candidate_snapshots[c_id] = {"content": text_to_hash, "sha256": digest}
+            snapshot_entry: Dict[str, Any] = {"content": text_to_hash, "sha256": digest}
+            ex_start = getattr(c, "excerpt_start", None) if not isinstance(c, dict) else c.get("excerpt_start")
+            ex_end = getattr(c, "excerpt_end", None) if not isinstance(c, dict) else c.get("excerpt_end")
+            if isinstance(ex_start, int) and isinstance(ex_end, int) and 0 <= ex_start < ex_end:
+                snapshot_entry["excerpt_start"] = ex_start
+                snapshot_entry["excerpt_end"] = ex_end
+            candidate_snapshots[c_id] = snapshot_entry
 
         # 2. Build decision log from telemetry & lineage
         decision_log = []
@@ -317,12 +323,17 @@ class ReplayLedger:
             })
 
         # 4. Construct complete dossier
+        raw_latency = telemetry.get("total_latency_ms", 0) if isinstance(telemetry, dict) else 0
+        try:
+            safe_latency_ms = max(0, int(raw_latency))
+        except (TypeError, ValueError):
+            safe_latency_ms = 0
         dossier = ResearchDossier(
             session_id=dossier_id,
             target=target,
             domain=domain,
             created_at=now_iso,
-            latency_ms=telemetry.get("total_latency_ms", 0),
+            latency_ms=safe_latency_ms,
             summary=summary,
             queries_executed=queries,
             candidate_hashes=candidate_hashes,
@@ -514,7 +525,7 @@ class ReplayLedger:
         for fnd in dossier.get("findings_provenance", []):
             for p_url in fnd.get("primary_sources", []):
                 if p_url and p_url.startswith("http"):
-                    candidate_urls[f"prim_{hashlib.md5(p_url.encode()).hexdigest()[:8]}"] = p_url
+                    candidate_urls[f"prim_{hashlib.md5(p_url.encode(), usedforsecurity=False).hexdigest()[:8]}"] = p_url
 
         items_to_check = list(candidate_hashes.items())[:10]
         for ev_id, orig_hash in items_to_check:

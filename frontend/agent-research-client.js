@@ -19,14 +19,33 @@
         <progress data-r-work max="13" value="0" aria-label="Confirmed steps in this research pass"></progress>
         <p>Each pass is counted separately; completing a pass does not mean the whole analysis is complete.</p></div>
       <p><span data-r-elapsed>0s elapsed</span> · Startup wait: up to 90s · Analysis wait: up to 5 minutes</p>
+      <div class="research-progress-actions">
+        <button type="button" class="research-cancel-btn" data-r-cancel>Cancel Investigation</button>
+      </div>
       <details data-r-debug><summary>Connection diagnostics</summary><pre data-r-diagnostics></pre></details>
     </section>`;
+    root.AegisMarkResearch?.(mount);
     const find = name => mount.querySelector(`[data-r-${name}]`);
     find('title').textContent = options.title || 'Research progress';
     const started = Date.now();
     const diagnostic = { phase: 'startup', analysis_id: 'Not assigned', last_backend_event: 'None', http_status: null };
     const passes = new Map();
+    const cancelListeners = [];
+    let cancelled = false;
     let stopped = false;
+    const cancelBtn = find('cancel');
+    const triggerCancel = () => {
+      if (stopped || cancelled) return;
+      cancelled = true;
+      if (cancelBtn) { cancelBtn.disabled = true; cancelBtn.textContent = 'Cancelling…'; }
+      diagnostic.phase = 'cancelled';
+      find('status').textContent = 'Investigation cancelled by user. Server work may still finish.';
+      cancelListeners.splice(0).forEach(fn => { try { fn(); } catch (_) {} });
+      stop();
+    };
+    if (cancelBtn && typeof cancelBtn.addEventListener === 'function') {
+      cancelBtn.addEventListener('click', triggerCancel);
+    }
     const refresh = () => {
       find('elapsed').textContent = `${Math.floor((Date.now() - started) / 1000)}s elapsed`;
       find('diagnostics').textContent = JSON.stringify(diagnostic, null, 2);
@@ -71,9 +90,21 @@
       if (event.acquisition_metrics) diagnostic.acquisition_metrics = event.acquisition_metrics;
       refresh();
     }
-    function stop() { clearInterval(timer); stopped = true; refresh(); }
+    function stop() {
+      clearInterval(timer);
+      stopped = true;
+      if (cancelBtn) cancelBtn.disabled = true;
+      refresh();
+    }
     return {
       update,
+      cancel: triggerCancel,
+      isCancelled: () => cancelled,
+      onCancel(fn) {
+        if (typeof fn !== 'function') return;
+        if (cancelled) fn();
+        else cancelListeners.push(fn);
+      },
       finish(callback) {
         find('overall').value = 3;
         find('count').textContent = '3 / 3';
@@ -101,7 +132,7 @@
         bytes += value.byteLength;
         if (bytes > 32 * 1024 * 1024) throw new Error('Research response exceeded the safe display limit.');
         pending += decoder.decode(value, { stream: true });
-        pending = pending.replace(/\r\n/g, '\n');
+        if (pending.indexOf('\r') !== -1) pending = pending.replace(/\r\n/g, '\n');
         let boundary;
         while ((boundary = pending.indexOf('\n\n')) !== -1) {
           const block = pending.slice(0, boundary); pending = pending.slice(boundary + 2);
@@ -134,9 +165,21 @@
     const startupMs = options.startupMs ?? STARTUP_MS;
     const analysisMs = options.analysisMs ?? ANALYSIS_MS;
     let ready = false, attempts = 0;
+    let userCancelled = false;
+    const controller = new AbortController();
+    const markCancelled = () => {
+      userCancelled = true;
+      controller.abort();
+    };
+    if (progress && typeof progress.onCancel === 'function') progress.onCancel(markCancelled);
+    if (options.signal) {
+      if (options.signal.aborted) markCancelled();
+      else options.signal.addEventListener('abort', markCancelled, { once: true });
+    }
     const startupDeadline = Date.now() + startupMs;
     try {
       while (Date.now() < startupDeadline) {
+        if (userCancelled) throw new DOMException('cancelled', 'AbortError');
         update({ startup_attempt: ++attempts });
         try {
           const response = await fetcher(api('/api/healthz'), { signal: AbortSignal.timeout(Math.max(1, Math.min(15000, startupDeadline - Date.now()))), cache: 'no-store' });
@@ -145,11 +188,11 @@
         } catch (error) {
           update({ startup_error: ['AbortError', 'TimeoutError'].includes(error.name) ? 'Health check timed out' : 'Health request failed' });
         }
+        if (userCancelled) throw new DOMException('cancelled', 'AbortError');
         await new Promise(resolve => setTimeout(resolve, Math.min(1000, Math.max(0, startupDeadline - Date.now()))));
       }
       if (!ready) throw new Error('Backend startup wait expired. Check connectivity or Render service status.');
       phase = 'request'; update({ phase });
-      const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), analysisMs);
       const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal };
       try {
@@ -176,7 +219,9 @@
         });
       } finally { clearTimeout(timeout); }
     } catch (cause) {
-      const reason = ['AbortError', 'TimeoutError'].includes(cause.name)
+      const reason = userCancelled
+        ? 'Investigation cancelled by user. Server work may still finish.'
+        : ['AbortError', 'TimeoutError'].includes(cause.name)
         ? 'Analysis wait expired. This does not prove the backend is down; server work may still continue. Do not repeatedly retry.'
         : cause.name === 'TypeError' ? 'Research connection interrupted. Check network, CORS or proxy availability; server work may still continue.'
         : cause.name === 'SyntaxError' ? 'Backend returned an unreadable research response; no completed report is claimed.' : cause.message;

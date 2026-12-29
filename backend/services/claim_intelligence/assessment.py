@@ -167,6 +167,8 @@ class AllegationAssessmentEngine:
             confidence = 0.82
             if corroboration_summary and corroboration_summary.corroboration_illusion_detected:
                 confidence = max(0.65, confidence * 0.85)
+            if any(link.primary_source for link in temporal_mismatches):
+                return EpistemicOutcome.MISLEADING_CONTEXT, round(confidence, 2), unverified_gaps
             return EpistemicOutcome.UNVERIFIED, 0.0, unverified_gaps
 
         # Case 3: Objective Refutation (Official debunking, registry confirmation of non-occurrence)

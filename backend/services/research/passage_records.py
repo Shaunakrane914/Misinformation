@@ -415,7 +415,7 @@ def without_related_link_tail(text):
     return text[:match.start()].rstrip() if match else text
 
 
-def captured_passages(record, domain="", target=""):
+def captured_passages(record, domain="", target="", *, limit=16):
     get = record.get if isinstance(record, dict) else lambda key, default=None: getattr(record, key, default)
     body = get("content", "") or ""
     identity = get("id") or get("evidence_id")
@@ -452,7 +452,7 @@ def captured_passages(record, domain="", target=""):
         relevance = ("DISCOVERY_ONLY" if metadata_only else "BACKGROUND" if role in NON_EVENT_ROLES | {"PRODUCT_CATALOG", "ADVERTISEMENT"}
                      else "DIRECTLY_RELEVANT" if subject and (attributed or matches_objective(text, domain)) else "CONTEXTUAL")
         # Oversized paragraphs remain raw/inspectable, not partially adjudicated.
-        if len(text) > 6000:
+        if limit is not None and len(text) > 6000:
             continue
         start, end = match.start(), match.start() + len(text)
         digest = hashlib.sha256((str(identity)+":"+str(start)+":"+text).encode()).hexdigest()[:16]
@@ -470,5 +470,5 @@ def captured_passages(record, domain="", target=""):
     # sixteen paragraphs. Bound the display projection by relevance, not by
     # position; preserve original offsets and reading order of selected spans.
     priority = {"DIRECTLY_RELEVANT": 0, "CONTEXTUAL": 1, "DISCOVERY_ONLY": 2, "BACKGROUND": 3}
-    selected = sorted(result, key=lambda p: (priority[p["relevance"]], p["start"]))[:16]
+    selected = sorted(result, key=lambda p: (priority[p["relevance"]], p["start"]))[:limit]
     return sorted(selected, key=lambda p: p["start"])

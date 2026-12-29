@@ -60,7 +60,7 @@ _credential_prefixes = (
     "GITHUB_TOKEN", "GH_TOKEN", "REDDIT_", "TWITTER_", "X_AUTH_",
     "YOUTUBE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "YF_API_KEY",
     "ADMIN_API_TOKEN", "BRAVE_API_KEY", "EXA_API_KEY", "JINA_API_KEY",
-    "GROQ_API_KEY", "LINKEDIN_COOKIE", "XUEQIU_COOKIE", "INSTAGRAM_COOKIE",
+    "GROQ_API_KEY", "GOOGLE_FACTCHECK_API_KEY", "LINKEDIN_COOKIE", "XUEQIU_COOKIE", "INSTAGRAM_COOKIE",
     "FACEBOOK_COOKIE", "XIAOHONGSHU_COOKIE", "FIRECRAWL_API_KEY", "HUGINN_WEBHOOK_SECRET",
 )
 # python-dotenv's load_dotenv() searches parent directories. A nested Git
@@ -82,6 +82,8 @@ from backend.services.research.replay_ledger import replay_ledger
 from backend.services.agent_reach.native.doctor import native_doctor
 from backend.services.agent_reach.native.operation_capabilities import runtime_operation_capabilities
 from backend.infrastructure.acquisition.security.url_validator import clear_dns_cache
+from backend.infrastructure.acquisition.network.host_control import reset_host_controls
+from backend.infrastructure.worker_pool_lru import shared_claim_cache
 
 
 @pytest.fixture(autouse=True)
@@ -94,14 +96,19 @@ def reset_in_memory_db(tmp_path, monkeypatch):
                       database._mem_hash_index, database._mem_research):
             cache.clear()
         with sqlite3.connect(isolated_path) as connection:
-            for table in ("claims", "evidence", "claim_research"):
-                connection.execute(f"DELETE FROM {table}")
+            for table in ("claims", "evidence", "claim_research", "claim_job_leases"):
+                try:
+                    connection.execute(f"DELETE FROM {table}")
+                except sqlite3.OperationalError:
+                    pass
+        shared_claim_cache.clear()
         replay_ledger._memory_cache.clear()
         runtime_operation_capabilities.reset_observations()
         native_doctor._observed_results.clear()
         native_doctor._cached_results = None
         native_doctor._last_check_ts = 0.0
         clear_dns_cache()
+        reset_host_controls()
 
     reset()
     dossier_path = tmp_path / "dossiers"

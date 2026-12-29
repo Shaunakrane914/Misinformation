@@ -10,7 +10,7 @@ import os
 import re
 import urllib.parse
 import zlib
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 
 from backend.infrastructure.acquisition.adapters.base import PlatformAdapter
 from backend.infrastructure.acquisition.network.http import fetch_public_http as _fetch, BoundedHTTPResponse

@@ -107,6 +107,32 @@ def test_real_native_reader_collects_bodies_before_strict_filtering():
     assert len(result.query_records) == 3
 
 
+def test_deep_reads_past_short_cache_without_collecting_social_leads():
+    url = "https://publisher.test/reports/acme-quarterly-results"
+    social = "https://www.reddit.com/r/acme/comments/example/acme_quarterly_results/"
+    page = body()
+    page["markdown"] *= 16
+
+    class TruncatingService(SavedService):
+        def read(self, url, max_chars=12_000):
+            result = super().read(url, max_chars)
+            return {**result, "markdown": result["markdown"][:max_chars]}
+
+    service = TruncatingService([
+        EvidenceFragment(platform="web", title="Acme quarterly results", url=link)
+        for link in (url, social)
+    ], {url: page, social: page})
+    engine = HarvestingEngine(service)
+    request = ResearchRequest("Acme", extra_params={"publisher_articles_only": True})
+
+    quick = engine.run("Acme", "financial", profile=profile(), request=request)
+    deep = engine.run("Acme", "financial", profile=replace(DEEP, max_queries=3), request=request)
+
+    assert service.reads == [url, url]
+    assert len(quick.captures[0].content) == 20_000
+    assert deep.captures[0].content == page["markdown"].strip()
+
+
 def test_homepage_and_snippet_are_not_article_bodies():
     lead = EvidenceFragment(platform="web", title="Acme", url="https://publisher.test/", content="Search snippet only")
     service = SavedService([lead], {lead.url: body(scope="body", kind="UNCLASSIFIED_PAGE")})

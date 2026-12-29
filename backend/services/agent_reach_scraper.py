@@ -16,7 +16,6 @@ import re
 import urllib.parse
 from typing import Any, Dict, List, Optional
 import feedparser
-import requests
 from bs4 import BeautifulSoup
 
 import warnings
@@ -70,31 +69,29 @@ class AgentReachScraper:
         # 1. Bing News RSS for Reddit (Fast, reliable, zero blocking)
         try:
             bing_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus('reddit ' + clean_q)}&format=rss"
-            resp = requests.get(bing_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
-            if resp.status_code == 200:
-                feed = feedparser.parse(resp.content)
-                for entry in feed.get("entries", [])[:limit]:
-                    title = entry.get("title", "")
-                    link = entry.get("link", "")
-                    summary = entry.get("summary", "")
-                    published = entry.get("published", "")
+            feed = self._read_feed(bing_url)
+            for entry in feed.get("entries", [])[:limit]:
+                title = entry.get("title", "")
+                link = entry.get("link", "")
+                summary = entry.get("summary", "")
+                published = entry.get("published", "")
 
-                    # Extract clean text from HTML summary
-                    soup = BeautifulSoup(summary, "html.parser")
-                    text_content = soup.get_text(separator=" ", strip=True)
+                # Extract clean text from HTML summary
+                soup = BeautifulSoup(summary, "html.parser")
+                text_content = soup.get_text(separator=" ", strip=True)
 
-                    results.append({
-                        "platform": "Reddit",
-                        "title": title,
-                        "content": f"{title}\n{text_content[:300]}",
-                        "url": link,
-                        "author": "u/community",
-                        "published": published,
-                        "snippet": text_content[:200] or title,
-                        "score": 25
-                    })
-                    if len(results) >= limit:
-                        break
+                results.append({
+                    "platform": "Reddit",
+                    "title": title,
+                    "content": f"{title}\n{text_content[:300]}",
+                    "url": link,
+                    "author": "u/community",
+                    "published": published,
+                    "snippet": text_content[:200] or title,
+                    "score": 25
+                })
+                if len(results) >= limit:
+                    break
         except Exception as e:
             logger.debug(f"[AgentReach] Bing Reddit search failed: {e}")
 
@@ -102,9 +99,15 @@ class AgentReachScraper:
         if len(results) < limit:
             try:
                 pp_url = f"https://api.pullpush.io/reddit/search/submission/?q={encoded_q}&size={limit}"
-                resp = requests.get(pp_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
+                resp = fetch_public_http(
+                    pp_url,
+                    headers=self.headers,
+                    timeout=remaining_timeout(min(5.0, self.timeout)),
+                    max_bytes=1_000_000,
+                    max_attempts=1,
+                )
                 if resp.status_code == 200:
-                    data = resp.json().get("data", [])
+                    data = json.loads(decode_bounded_http_body(resp).decode("utf-8", errors="replace")).get("data", [])
                     for post in data:
                         title = post.get("title", "")
                         selftext = post.get("selftext", "")
@@ -132,31 +135,29 @@ class AgentReachScraper:
         if len(results) < limit:
             try:
                 r_url = f"https://www.reddit.com/search.rss?q={encoded_q}&sort=new"
-                r_resp = requests.get(r_url, headers=self.headers, timeout=remaining_timeout(5))
-                if r_resp.status_code == 200:
-                    feed = feedparser.parse(r_resp.content)
-                    for entry in feed.get("entries", [])[:limit]:
-                        title = entry.get("title", "")
-                        link = entry.get("link", "")
-                        summary = entry.get("summary", "")
-                        author = entry.get("author", "u/reddit_user")
+                feed = self._read_feed(r_url)
+                for entry in feed.get("entries", [])[:limit]:
+                    title = entry.get("title", "")
+                    link = entry.get("link", "")
+                    summary = entry.get("summary", "")
+                    author = entry.get("author", "u/reddit_user")
 
-                        soup = BeautifulSoup(summary, "html.parser")
-                        text_content = soup.get_text(separator=" ", strip=True)
+                    soup = BeautifulSoup(summary, "html.parser")
+                    text_content = soup.get_text(separator=" ", strip=True)
 
-                        if not any(r.get("url") == link for r in results):
-                            results.append({
-                                "platform": "Reddit",
-                                "title": title,
-                                "content": f"{title}\n{text_content[:300]}",
-                                "url": link,
-                                "author": author if author.startswith("u/") else f"u/{author}",
-                                "published": entry.get("published", ""),
-                                "snippet": text_content[:200] or title,
-                                "score": 15
-                            })
-                            if len(results) >= limit:
-                                break
+                    if not any(r.get("url") == link for r in results):
+                        results.append({
+                            "platform": "Reddit",
+                            "title": title,
+                            "content": f"{title}\n{text_content[:300]}",
+                            "url": link,
+                            "author": author if author.startswith("u/") else f"u/{author}",
+                            "published": entry.get("published", ""),
+                            "snippet": text_content[:200] or title,
+                            "score": 15
+                        })
+                        if len(results) >= limit:
+                            break
             except Exception as r_err:
                 logger.debug(f"[AgentReach] Direct Reddit RSS fallback: {r_err}")
 
@@ -215,25 +216,23 @@ class AgentReachScraper:
             try:
                 b_query = f"twitter {clean_q}"
                 b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus(b_query)}&format=rss"
-                resp = requests.get(b_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
-                if resp.status_code == 200:
-                    feed = feedparser.parse(resp.content)
-                    for entry in feed.get("entries", [])[:limit]:
-                        title = entry.get("title", "")
-                        link = entry.get("link", "")
-                        if not any(r.get("url") == link for r in results):
-                            results.append({
-                                "platform": "Twitter/X",
-                                "author": "@social_pulse",
-                                "title": title,
-                                "content": title,
-                                "url": link,
-                                "snippet": title,
-                                "published": entry.get("published", ""),
-                                "is_reply": False
-                            })
-                            if len(results) >= limit:
-                                break
+                feed = self._read_feed(b_url)
+                for entry in feed.get("entries", [])[:limit]:
+                    title = entry.get("title", "")
+                    link = entry.get("link", "")
+                    if not any(r.get("url") == link for r in results):
+                        results.append({
+                            "platform": "Twitter/X",
+                            "author": "@social_pulse",
+                            "title": title,
+                            "content": title,
+                            "url": link,
+                            "snippet": title,
+                            "published": entry.get("published", ""),
+                            "is_reply": False
+                        })
+                        if len(results) >= limit:
+                            break
             except Exception as b_err:
                 logger.debug(f"[AgentReach] Bing Twitter fallback failed: {b_err}")
 
@@ -241,9 +240,16 @@ class AgentReachScraper:
         if clean_handle and len(results) < limit:
             try:
                 syn_url = f"https://syndication.twitter.com/srv/timeline-profile/screen-name/{clean_handle}"
-                resp = requests.get(syn_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
-                if resp.status_code == 200 and "reactRoot" in resp.text:
-                    tweet_matches = re.findall(r'<p class="timeline-Tweet-text"[^>]*>(.*?)</p>', resp.text)
+                resp = fetch_public_http(
+                    syn_url,
+                    headers=self.headers,
+                    timeout=remaining_timeout(min(5.0, self.timeout)),
+                    max_bytes=1_000_000,
+                    max_attempts=1,
+                )
+                body_text = decode_bounded_http_body(resp).decode("utf-8", errors="replace") if resp.status_code == 200 else ""
+                if resp.status_code == 200 and "reactRoot" in body_text:
+                    tweet_matches = re.findall(r'<p class="timeline-Tweet-text"[^>]*>(.*?)</p>', body_text)
                     for t_text in tweet_matches[:limit]:
                         clean_text = re.sub(r'<[^>]+>', '', t_text)
                         results.append({
@@ -295,24 +301,22 @@ class AgentReachScraper:
             try:
                 b_query = f"youtube {clean_q}"
                 b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus(b_query)}&format=rss"
-                resp = requests.get(b_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
-                if resp.status_code == 200:
-                    feed = feedparser.parse(resp.content)
-                    for entry in feed.get("entries", [])[:limit]:
-                        title = entry.get("title", "")
-                        link = entry.get("link", "")
-                        if not any(r.get("url") == link for r in results):
-                            results.append({
-                                "platform": "YouTube",
-                                "title": title,
-                                "channel": "YouTube Video",
-                                "url": link,
-                                "content": f"[YouTube] {title}",
-                                "snippet": title,
-                                "published": entry.get("published", "")
-                            })
-                            if len(results) >= limit:
-                                break
+                feed = self._read_feed(b_url)
+                for entry in feed.get("entries", [])[:limit]:
+                    title = entry.get("title", "")
+                    link = entry.get("link", "")
+                    if not any(r.get("url") == link for r in results):
+                        results.append({
+                            "platform": "YouTube",
+                            "title": title,
+                            "channel": "YouTube Video",
+                            "url": link,
+                            "content": f"[YouTube] {title}",
+                            "snippet": title,
+                            "published": entry.get("published", "")
+                        })
+                        if len(results) >= limit:
+                            break
             except Exception as b_err:
                 logger.debug(f"[AgentReach] Bing YouTube fallback failed: {b_err}")
 
@@ -352,24 +356,22 @@ class AgentReachScraper:
         if len(results) < limit:
             try:
                 b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus(clean_q)}&format=rss"
-                resp = requests.get(b_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
-                if resp.status_code == 200:
-                    feed = feedparser.parse(resp.content)
-                    for entry in feed.get("entries", [])[:limit]:
-                        title = entry.get("title", "")
-                        link = entry.get("link", "")
-                        if not any(r.get("url") == link for r in results):
-                            results.append({
-                                "platform": "News RSS",
-                                "title": title,
-                                "source": "Global Wire",
-                                "url": link,
-                                "published": entry.get("published", ""),
-                                "snippet": title,
-                                "content": f"{title} (Global Wire)"
-                            })
-                            if len(results) >= limit:
-                                break
+                feed = self._read_feed(b_url)
+                for entry in feed.get("entries", [])[:limit]:
+                    title = entry.get("title", "")
+                    link = entry.get("link", "")
+                    if not any(r.get("url") == link for r in results):
+                        results.append({
+                            "platform": "News RSS",
+                            "title": title,
+                            "source": "Global Wire",
+                            "url": link,
+                            "published": entry.get("published", ""),
+                            "snippet": title,
+                            "content": f"{title} (Global Wire)"
+                        })
+                        if len(results) >= limit:
+                            break
             except Exception as b_err:
                 logger.debug(f"[AgentReach] Bing News fallback failed: {b_err}")
 
@@ -426,13 +428,16 @@ class AgentReachScraper:
 
         jina_url = f"https://r.jina.ai/{clean_url}"
         try:
-            resp = requests.get(
+            resp = fetch_public_http(
                 jina_url,
                 headers={"User-Agent": USER_AGENT, "Accept": "text/plain"},
-                timeout=remaining_timeout(min(5.0, self.timeout))
+                timeout=remaining_timeout(min(5.0, self.timeout)),
+                max_bytes=1_000_000,
+                max_attempts=1,
             )
-            if resp.status_code == 200 and len(resp.text) > 80:
-                markdown_text = resp.text[:max_chars]
+            resp_text = decode_bounded_http_body(resp).decode("utf-8", errors="replace") if resp.status_code == 200 else ""
+            if resp.status_code == 200 and len(resp_text) > 80:
+                markdown_text = resp_text[:max_chars]
                 title_match = re.search(r'^#\s+(.+)$', markdown_text, re.MULTILINE)
                 title = title_match.group(1) if title_match else "Web Article"
                 return {
@@ -445,11 +450,18 @@ class AgentReachScraper:
         except Exception as e:
             logger.debug(f"[AgentReach] Jina Reader direct failed: {e}")
 
-        # Fallback: standard HTTP + BeautifulSoup
+        # Fallback: SSRF-hardened bounded public HTTP + BeautifulSoup
         try:
-            resp = requests.get(clean_url, headers=self.headers, timeout=remaining_timeout(min(5.0, self.timeout)))
+            resp = fetch_public_http(
+                clean_url,
+                headers=self.headers,
+                timeout=remaining_timeout(min(5.0, self.timeout)),
+                max_bytes=1_000_000,
+                max_attempts=1,
+            )
             if resp.status_code == 200:
-                soup = BeautifulSoup(resp.text, "html.parser")
+                html_text = decode_bounded_http_body(resp).decode("utf-8", errors="replace")
+                soup = BeautifulSoup(html_text, "html.parser")
                 for s in soup(["script", "style", "nav", "footer", "header"]):
                     s.decompose()
                 title = soup.title.string if soup.title else "Web Document"

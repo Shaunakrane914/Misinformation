@@ -495,6 +495,22 @@ def relation(claim_text: str, entity: str, item: Any) -> Tuple[str, str]:
             if ticker_m_claim.group(1).upper() != ticker_m_pass.group(1).upper():
                 return "CONTRADICT", passage[:500]
                     
+        # --- Axis L: Asymmetric Subject-Object Role Reversal Guard ---
+        # Prevent "Rivian acquired Tesla" from supporting "Tesla acquired Rivian"
+        _asym_pattern = re.compile(
+            r"\b([A-Za-z][A-Za-z0-9&.\-]{1,30})\s+"
+            r"(acquired|acquires|bought|purchased|sued|fined|banned|fired|indicted|sanctioned|endorsed|replaced|defeated)\s+"
+            r"([A-Za-z][A-Za-z0-9&.\-]{1,30})\b",
+            re.I,
+        )
+        _cm_svo = _asym_pattern.search(claim_text)
+        if _cm_svo:
+            c_subj, c_verb, c_obj = _cm_svo.group(1).lower(), _cm_svo.group(2).lower(), _cm_svo.group(3).lower()
+            for _pm_svo in _asym_pattern.finditer(passage):
+                p_subj, p_verb, p_obj = _pm_svo.group(1).lower(), _pm_svo.group(2).lower(), _pm_svo.group(3).lower()
+                if p_subj == c_obj and p_obj == c_subj and c_subj != c_obj:
+                    return "CONTRADICT", passage[:500]
+
         # --- Axis G: Semantic Proposition Overlap ---
         core_wanted = wanted - _META_WRAPPER_WORDS
         if not core_wanted:
@@ -664,7 +680,23 @@ def evaluate_grounded_claim(claim: Any, items: List[Any]) -> Any:
                 outdated_origins.add(origin)
         else:  # CONTRADICT
             claim.contradicting_evidence_ids.append(item.id)
-            if origin:
+            # Corporate PR / self-interested subject blog denial is NOT independent primary refutation
+            item_role = str(getattr(item, "source_role", "") or "").upper()
+            entity_slug = re.sub(r"[^a-z0-9]", "", (claim.entity or "").lower())
+            host_slug = re.sub(r"[^a-z0-9]", "", canonical_hostname(url).lower())
+            is_misconduct_claim = bool(re.search(
+                r"\b(?:fraud|bribe|bribery|scam|corrupt|embezzl|launder|illegal|violat|misconduct|cover[- ]?up|probe|investigat)\b",
+                claim.claim_text or "",
+                re.I,
+            ))
+            is_self_interested_denial = (
+                not is_authoritative_registry_or_filing(item)
+                and (
+                    item_role in {"CORPORATE_PR", "ISSUER_STATEMENT", "SELF_REPORTED"}
+                    or (is_misconduct_claim and len(entity_slug) >= 4 and entity_slug in host_slug)
+                )
+            )
+            if origin and not is_self_interested_denial:
                 opposing_origins.add(origin)
                 primary_opposition |= bool(item.primary_source)
             

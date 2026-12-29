@@ -65,6 +65,21 @@ def router(monkeypatch, public_dns):
 # 1. REDDIT ZERO-AUTH RETRIEVAL TESTS
 # ─────────────────────────────────────────────────────────────────────────────
 
+from backend.infrastructure.acquisition.network.http import BoundedHTTPResponse, ProviderHTTPError
+
+
+def _bounded_json(payload: dict, endpoint: str = "https://mock.public/api") -> BoundedHTTPResponse:
+    return BoundedHTTPResponse(
+        body=json.dumps(payload).encode("utf-8"),
+        endpoint=endpoint,
+        status_code=200,
+        content_type="application/json",
+        headers={},
+        latency_ms=1,
+        attempts=1,
+    )
+
+
 def test_reddit_url_read_arctic_shift(router):
     """Reddit post URL routes to Arctic Shift post lookup and returns structured markdown."""
     mock_post_data = {
@@ -83,11 +98,10 @@ def test_reddit_url_read_arctic_shift(router):
         }]
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_post_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        return_value=_bounded_json(mock_post_data),
+    ):
         res = router.execute_channel_read("https://www.reddit.com/r/IAmA/comments/z1c9z/i_am_barack_obama/")
         assert res["status"] == "success"
         assert res["backend"] == "arctic_shift"
@@ -114,11 +128,10 @@ def test_reddit_post_id_arctic_shift(router):
         }]
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_post_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        return_value=_bounded_json(mock_post_data),
+    ):
         frag = router._fetch_arctic_shift_post("sphocx")
         assert frag is not None
         assert frag.platform == "reddit"
@@ -148,11 +161,10 @@ def test_reddit_query_search_arctic_shift(router):
         ]
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_search_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        return_value=_bounded_json(mock_search_data),
+    ):
         frags, telem = router.execute_channel_query(platform="reddit", query="r/technology", limit=5)
         assert len(frags) == 1
         assert frags[0].requested_channel == "reddit"
@@ -198,7 +210,10 @@ def test_reddit_comments_search_arctic_shift(router):
 
 def test_reddit_arctic_shift_timeout_falls_back_to_search_index(router):
     """When Arctic Shift encounters timeout or HTTP error, query gracefully falls back to search index."""
-    with patch("urllib.request.urlopen", side_effect=TimeoutError("Connection timed out")):
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        side_effect=TimeoutError("Connection timed out"),
+    ):
         with patch.object(router, "_execute_web_search") as mock_web_search:
             fallback_frag = EvidenceFragment(
                 platform="Web",
@@ -222,11 +237,19 @@ def test_reddit_arctic_shift_timeout_falls_back_to_search_index(router):
 
 def test_reddit_arctic_shift_malformed_response_fallback(router):
     """Malformed response from Arctic Shift does not crash router and falls back gracefully."""
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = b"<html><head><title>502 Bad Gateway</title></head></html>"
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    bad_resp = BoundedHTTPResponse(
+        body=b"<html><head><title>502 Bad Gateway</title></head></html>",
+        endpoint="https://arctic-shift.photon-reddit.com/api/posts/search",
+        status_code=200,
+        content_type="text/html",
+        headers={},
+        latency_ms=1,
+        attempts=1,
+    )
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        return_value=bad_resp,
+    ):
         with patch.object(router, "_execute_web_search", return_value=[]):
             frags, telem = router.execute_channel_query(platform="reddit", query="test query", limit=3)
             assert frags == []
@@ -261,11 +284,10 @@ def test_x_status_url_read_fxtwitter(router):
         }
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_tweet_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.twitter.fetch_public_http",
+        return_value=_bounded_json(mock_tweet_data),
+    ):
         res = router.execute_channel_read("https://x.com/jack/status/20")
         assert res["status"] == "success"
         assert res["backend"] == "fxtwitter"
@@ -290,11 +312,10 @@ def test_x_profile_lookup_fxtwitter(router):
         }
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_user_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.twitter.fetch_public_http",
+        return_value=_bounded_json(mock_user_data),
+    ):
         frags, telem = router.execute_channel_query(platform="twitter", query="@NASA", limit=1)
         assert len(frags) == 1
         assert frags[0].author == "@NASA"
@@ -332,14 +353,16 @@ def test_x_broad_query_falls_back_to_search_index(router):
 
 def test_x_fxtwitter_404_falls_back_gracefully(router):
     """Deleted/suspended status returns 404 from FxTwitter and falls back to Jina Reader without crash."""
-    http_error = urllib.error.HTTPError(
-        url="https://api.fxtwitter.com/OpenAI/status/1790072080357986494",
-        code=404,
-        msg="Not Found",
-        hdrs={},
-        fp=None
+    http_error = ProviderHTTPError(
+        "Not Found",
+        endpoint="https://api.fxtwitter.com/OpenAI/status/1790072080357986494",
+        status_code=404,
+        network_observed=True,
     )
-    with patch("urllib.request.urlopen", side_effect=http_error):
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.twitter.fetch_public_http",
+        side_effect=http_error,
+    ):
         with patch.object(
             router.executor,
             "execute_web_read",
@@ -410,16 +433,15 @@ def test_in_memory_social_cache(router):
         }]
     }
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
-
-        # First call hits mock_urlopen
+    with patch(
+        "backend.infrastructure.acquisition.adapters.social.reddit.fetch_public_http",
+        return_value=_bounded_json(mock_data),
+    ) as mock_fetch:
+        # First call hits fetch_public_http
         frag1 = router._fetch_arctic_shift_post("cache_test_id")
-        assert mock_urlopen.call_count == 1
+        assert mock_fetch.call_count == 1
 
         # Second call returns from cache without repeating network request
         frag2 = router._fetch_arctic_shift_post("cache_test_id")
-        assert mock_urlopen.call_count == 1
+        assert mock_fetch.call_count == 1
         assert frag1.title == frag2.title

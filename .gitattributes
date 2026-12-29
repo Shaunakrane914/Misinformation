@@ -1,0 +1,13 @@
+# Enforce consistent LF line endings across platforms to protect frozen SHA-256 fixtures
+* text=auto eol=lf
+*.jsonl text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.tf text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf

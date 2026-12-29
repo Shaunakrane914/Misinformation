@@ -279,8 +279,10 @@ class TrendingAgent:
         """Execute full Trend Discovery & Intelligence Pipeline."""
         start_time = time.time()
         identifiers = identifiers or {}
-        from backend.services.research.temporal_guard import requested_trending_window
-        window_hours = requested_trending_window(identifiers.get("claim_text") or "")
+        from backend.services.research.temporal_guard import explicit_trending_window
+        _explicit_wh = explicit_trending_window(identifiers.get("claim_text") or "")
+        # Default to unbounded newest-first (0.0) unless the caller explicitly requests a time window.
+        window_hours = _explicit_wh if _explicit_wh is not None else 0.0
         instagram_url = identifiers.get("instagram_url") or identifiers.get("instagram")
         hashtag = identifiers.get("hashtag")
         check_box_office = identifiers.get("box_office", False)
@@ -307,6 +309,9 @@ class TrendingAgent:
         research_findings = []
         research_contradictions = []
         research_corpus = {}
+        research_res = None
+        social_signals: List[TrendEvidence] = []
+        local_social_enabled = os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
 
         try:
             research_req = ResearchRequest(
@@ -385,6 +390,35 @@ class TrendingAgent:
                     }
                 ))
 
+            # Surface bounded zero-auth social/video leads separately from verified article passages
+            # so Reddit/X/YouTube tabs work without inflating full-article findings or unified_report.
+            if local_social_enabled:
+                from backend.services.research.social_signals import collect_social_signals
+                seen_social_urls = {e.canonical_url for e in all_raw_evidence if e.canonical_url}
+                for row in collect_social_signals(research_res, existing_urls=seen_social_urls):
+                    ev_obj = TrendEvidence(
+                        evidence_id=row["evidence_id"],
+                        platform=row["platform"],
+                        source=row["source"],
+                        title=row["title"],
+                        content=row["content"],
+                        snippet=row["snippet"],
+                        url=row["url"],
+                        canonical_url=row["canonical_url"],
+                        author=row["author"],
+                        published_at=row["published_at"],
+                        retrieved_at=datetime.now(timezone.utc).isoformat(),
+                        source_role=row["source_role"],
+                        source_tier=row["source_tier"],
+                        source_group_id=row["source_group_id"],
+                        retrieval_method=row["retrieval_method"],
+                        selection_decision=row["selection_decision"],
+                        selection_reason=row["selection_reason"],
+                        metadata=row["metadata"],
+                    )
+                    social_signals.append(ev_obj)
+                    all_raw_evidence.append(ev_obj)
+
             for ch_name, status in retrieval_trace.get("channel_health", {}).items():
                 channel_health[ch_name] = {
                     "status": status,
@@ -409,7 +443,8 @@ class TrendingAgent:
         )
         usable_evidence = accepted_ev
 
-        # Deduplicate evidence by clean title/content
+        # Deduplicate evidence by clean title/content and order newest-first (undated after dated)
+        from backend.services.research.temporal_guard import temporal_guard as _tg
         seen_titles = set()
         deduped_evidence: List[TrendEvidence] = []
         for ev in usable_evidence:
@@ -417,6 +452,12 @@ class TrendingAgent:
             if norm_k not in seen_titles:
                 seen_titles.add(norm_k)
                 deduped_evidence.append(ev)
+
+        def _ev_newest_key(ev: TrendEvidence):
+            dt = _tg.normalize_timestamp(ev.published_at)
+            return (1 if dt is not None else 0, dt.timestamp() if dt is not None else 0.0)
+
+        deduped_evidence.sort(key=_ev_newest_key, reverse=True)
 
         # 6. Trend Clustering & Intelligence Extraction
         trends = self._cluster_trends(deduped_evidence, entity_res)
@@ -426,9 +467,9 @@ class TrendingAgent:
         if check_box_office or entity_res.get("category") == "cinema":
             box_office_data = self.fetch_box_office(target_query)
 
-        # 8. Timeline Construction
+        # 8. Timeline Construction (newest on top)
         timeline = []
-        for ev in sorted(deduped_evidence, key=lambda x: parse_timestamp_epoch(x.published_at))[:10]:
+        for ev in deduped_evidence[:10]:
             timeline.append({
                 "timestamp": ev.published_at,
                 "platform": ev.platform,
@@ -461,7 +502,11 @@ class TrendingAgent:
 
         limitations = []
         if not deduped_evidence:
-            limitations.append(f"No task-relevant acquired evidence with an eligible publication date was retained in the {window_hours:g}-hour window. This does not establish that no recent public information exists.")
+            if window_hours > 0:
+                limitations.append(f"No task-relevant acquired evidence with an eligible publication date was retained in the {window_hours:g}-hour window. This does not establish that no recent public information exists.")
+            else:
+                limitations.append("No task-relevant acquired evidence was retained across available dates. This does not establish that no public information exists.")
+        retrieval_trace.setdefault("trending_window_hours", window_hours)
         limitations.append("Reports describe observed recent developments, not measured popularity, audience reach or amplification. Source groups are heuristic; independence is not established.")
         def context_kind(evidence):
             return (evidence.metadata.get("trend_source_context") or {}).get("classification", "PRIMARY_TOPIC")
@@ -523,6 +568,8 @@ class TrendingAgent:
             "retrieval_trace": retrieval_trace,
             "trends": [t.to_dict() for t in trends],
             "evidence": [e.to_dict() for e in deduped_evidence],
+            "social_signals": [e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}],
+            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(research_res, target=target_query, domain="trending", social_signals=[e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}]) if research_res is not None else None,
             "findings": [f.to_dict() if hasattr(f, "to_dict") else f for f in research_findings],
             "contradictions": [c.to_dict() if hasattr(c, "to_dict") else c for c in research_contradictions],
             "deep_research_trace": retrieval_trace,

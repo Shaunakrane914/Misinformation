@@ -90,7 +90,7 @@ def normalize_item(
     observed_metadata = observed_metadata if isinstance(observed_metadata, dict) else {}
 
     raw_id_seed = f"{url}:{title}:{author}"
-    evidence_id = item.get("evidence_id") or item.get("id") or f"ev_{hashlib.md5(raw_id_seed.encode()).hexdigest()[:10]}"
+    evidence_id = item.get("evidence_id") or item.get("id") or f"ev_{hashlib.md5(raw_id_seed.encode(), usedforsecurity=False).hexdigest()[:10]}"
 
     source_lower = source.lower()
     if is_utility_or_auth_url(url):
@@ -176,7 +176,7 @@ def deduplicate_and_group_evidence(
 
         if title_key and title_key in seen_titles:
             syndicated_count += 1
-            group_id = title_to_group.get(title_key, f"grp_{hashlib.md5(title_key.encode()).hexdigest()[:8]}")
+            group_id = title_to_group.get(title_key, f"grp_{hashlib.md5(title_key.encode(), usedforsecurity=False).hexdigest()[:8]}")
             item["source_group_id"] = group_id
             item["is_syndicated"] = True
             unique_items.append(item)
@@ -184,7 +184,7 @@ def deduplicate_and_group_evidence(
 
         if title_key:
             seen_titles.add(title_key)
-            group_id = f"grp_{hashlib.md5(title_key.encode()).hexdigest()[:8]}"
+            group_id = f"grp_{hashlib.md5(title_key.encode(), usedforsecurity=False).hexdigest()[:8]}"
             title_to_group[title_key] = group_id
             item["source_group_id"] = group_id
             item["is_syndicated"] = False

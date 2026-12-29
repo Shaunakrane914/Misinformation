@@ -46,15 +46,19 @@ class GroqProvider(LLMProvider):
         if not self.is_available():
             raise RuntimeError("GroqProvider unavailable: No API key configured.")
 
-        if len(prompt) > 6000 or kwargs.get("max_attempts", 1) != 1:
-            raise AdvisoryPolicyError("Advisory generation prompt exceeds 6000 chars or max_attempts != 1")
+        purpose = kwargs.get("purpose")
+        is_claim_purpose = purpose in {"claim_synthesis", "claim_stance_nli"}
+        max_prompt_chars = 12000 if is_claim_purpose else 6000
+        max_token_cap = 512 if is_claim_purpose else 250
+        if len(prompt) > max_prompt_chars or kwargs.get("max_attempts", 1) != 1:
+            raise AdvisoryPolicyError(f"Advisory generation prompt exceeds {max_prompt_chars} chars or max_attempts != 1")
 
         tokens = kwargs.get("max_output_tokens", 160)
-        if type(tokens) is not int or not 1 <= tokens <= 250:
-            raise AdvisoryPolicyError("Advisory output limit is 160-250 tokens")
+        if type(tokens) is not int or not 1 <= tokens <= max_token_cap:
+            raise AdvisoryPolicyError(f"Advisory output limit is 1-{max_token_cap} tokens")
 
         selected_model = model if (model and not model.startswith("gemini-")) else self.default_model
-        timeout = min(2.5, float(kwargs.get("timeout", 2.0)))
+        timeout = min(10.0 if is_claim_purpose else 2.5, float(kwargs.get("timeout", 2.0)))
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("LLM timeout must be finite and positive")
 
@@ -74,7 +78,7 @@ class GroqProvider(LLMProvider):
             "User-Agent": "AegisProtocol/1.0",
         }
 
-        with reserve_request(kwargs.get("purpose"), provider_name="groq"):
+        with reserve_request(purpose, provider_name="groq", failover_attempt=bool(kwargs.get("_failover_attempt", False))):
             try:
                 response = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",

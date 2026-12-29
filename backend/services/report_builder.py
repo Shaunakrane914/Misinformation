@@ -1131,10 +1131,12 @@ def _complete_agent_report(report, data, execution_log, queries_planned):
                               if isinstance(row, dict))
             # Rows without an identity remain decision observations, never a
             # fabricated count of distinct rejected sources.
+            _trend_wh = trace.get("trending_window_hours")
+            _trend_unbounded = report.agent == "trending" and _trend_wh is not None and float(_trend_wh) <= 0.0
             report.summary = ("No eligible source body was acquired. Qualification decision observations: "
                               + ", ".join(f"{reason}: {count}" for reason, count in reasons.items())
                               + ". These are discovery observations, not proof that no relevant information exists. "
-                              + ("Trending retains its 48-hour freshness requirement. " if report.agent == "trending" else ""))
+                              + ("Trending retains its 48-hour freshness requirement. " if report.agent == "trending" and not _trend_unbounded else ""))
         elif generated_summary:
             report.summary = _captured_observation_brief(data, details) + report.summary
         if report.agent == "trending" and not report.findings and has_acquisition_metrics:
@@ -1147,12 +1149,20 @@ def _complete_agent_report(report, data, execution_log, queries_planned):
             failures = metrics.get("failed_reads_by_cause") or {}
             failed = sum(count for count in failures.values() if isinstance(count, int) and count > 0)
             reason_text = ", ".join(f"{reason}: {count}" for reason, count in sorted(decisions.items())) or "no acquired article met subject/date/passage requirements"
-            report.summary = (f"No recent article qualified for the 48-hour research window. "
-                + (f"{raw_count} raw capture(s) retained; " if raw_count is not None else "")
-                +
-                f"{metrics.get('article_bodies', 0)} article capture(s); qualification decisions: {reason_text}; "
-                f"{failed} failed read(s). Fresh-looking feed entries remain discovery leads, not current article evidence. "
-                "This does not measure popularity or establish an absence of new developments.")
+            _trend_wh = trace.get("trending_window_hours")
+            if _trend_wh is not None and float(_trend_wh) <= 0.0:
+                report.summary = (f"No article qualified across available dates (newest first). "
+                    + (f"{raw_count} raw capture(s) retained; " if raw_count is not None else "")
+                    + f"{metrics.get('article_bodies', 0)} article capture(s); qualification decisions: {reason_text}; "
+                    f"{failed} failed read(s). "
+                    "This does not measure popularity or establish an absence of developments.")
+            else:
+                report.summary = (f"No recent article qualified for the 48-hour research window. "
+                    + (f"{raw_count} raw capture(s) retained; " if raw_count is not None else "")
+                    +
+                    f"{metrics.get('article_bodies', 0)} article capture(s); qualification decisions: {reason_text}; "
+                    f"{failed} failed read(s). Fresh-looking feed entries remain discovery leads, not current article evidence. "
+                    "This does not measure popularity or establish an absence of new developments.")
     reference = trace.get("reference_background")
     if isinstance(reference, dict):
         report.agent_intelligence["reference_background"] = deepcopy(reference)
@@ -1241,8 +1251,10 @@ def _complete_agent_report(report, data, execution_log, queries_planned):
                 previous = report.summary or ""
                 if report.agent == "trending":
                     from backend.services.research.temporal_guard import requested_trending_window
-                    window = trace.get("trending_window_hours") or requested_trending_window(report.query)
-                    previous = previous.replace("48-hour", f"{window:g}-hour")
+                    _obs_wh = trace.get("trending_window_hours")
+                    window = float(_obs_wh) if _obs_wh is not None else requested_trending_window(report.query)
+                    if window > 0.0:
+                        previous = previous.replace("48-hour", f"{window:g}-hour")
                 report.summary = previous + " " + answer["summary"]
             else:
                 report.summary = answer["summary"]

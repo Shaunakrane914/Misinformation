@@ -17,16 +17,19 @@ WIRE_SERVICE_MARKERS: Dict[str, List[str]] = {
     "Reuters": ["reuters", "thomson reuters", "(reuters) -", "reporting by reuters"],
     "Associated Press": ["associated press", "(ap) -", "ap news", "by the associated press"],
     "Bloomberg": ["bloomberg news", "(bloomberg) -", "bloomberg l.p."],
-    "Press Trust of India": ["press trust of india", "(pti) -", "pti news"],
+    "Press Trust of India": ["press trust of india", "(pti)", "(pti) -", "pti news", ", pti:", "pti:", "ptinews.com"],
     "PR Newswire": ["pr newswire", "prnewswire.com", "pr newswire association"],
     "Business Wire": ["business wire", "businesswire.com"],
     "GlobeNewswire": ["globenewswire", "globe newswire"],
-    "Asian News International": ["ani news", "asian news international", "(ani) -"],
-    "Indo-Asian News Service": ["ians news", "indo-asian news service"],
+    "Asian News International": ["ani news", "asian news international", "(ani)", "(ani) -", ", ani:", "aninews.in"],
+    "Indo-Asian News Service": ["ians news", "indo-asian news service", "(ians)", ", ians:", "ians.in"],
+    "United News of India": ["united news of india", "(uni)", "uniindia.com"],
 }
 WIRE_PUBLISHERS = {"reuters.com": "Reuters", "apnews.com": "Associated Press",
                    "bloomberg.com": "Bloomberg", "prnewswire.com": "PR Newswire",
-                   "businesswire.com": "Business Wire", "globenewswire.com": "GlobeNewswire"}
+                   "businesswire.com": "Business Wire", "globenewswire.com": "GlobeNewswire",
+                   "ptinews.com": "Press Trust of India", "aninews.in": "Asian News International",
+                   "ians.in": "Indo-Asian News Service", "uniindia.com": "United News of India"}
 
 
 class SourceIndependenceEngine:

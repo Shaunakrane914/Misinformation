@@ -64,7 +64,8 @@ def test_busy_and_invalid_requests_never_start_another_scan(api_client, monkeypa
         return {}
 
     monkeypatch.setattr(agents, handler, unexpected)
-    lock = agents._scan_locks[agent]
+    lock = agents._BoundedScanAdmission(1)
+    monkeypatch.setitem(agents._scan_locks, agent, lock)
     lock.acquire()
     try:
         response = api_client.post(path + "/stream", json=payload)
@@ -89,7 +90,8 @@ def test_failed_stream_never_claims_complete_or_leaks_exception(api_client, monk
 @pytest.mark.parametrize("disconnect", [True, False])
 def test_disconnect_or_deadline_does_not_unlock_running_worker(monkeypatch, disconnect):
     started, release = threading.Event(), threading.Event()
-    lock = agents._scan_locks["scout"]
+    lock = agents._BoundedScanAdmission(1)
+    monkeypatch.setitem(agents._scan_locks, "scout", lock)
     monkeypatch.setattr(research_stream, "HEARTBEAT_SECONDS", 0.005)
     monkeypatch.setattr(research_stream, "STREAM_TIMEOUT_SECONDS", 1 if disconnect else 0.02)
 
@@ -193,3 +195,58 @@ def test_failed_pipeline_step_is_not_counted_as_completed(monkeypatch):
         progress_observer.reset(token)
     assert [event["pipeline_completed"] for event in observed] == [0, 0]
     assert observed[-1]["pipeline_failed"] is True
+
+
+def test_stream_compacts_duplicate_payloads_while_preserving_ui_data():
+    big_body = "x" * 20_000
+    showcase = {"funnel": {"total_words_extracted": 84996}, "scraped_sources": [{"title": "A"}]}
+    socials = [{"platform": "youtube", "title": "V"}]
+    raw_result = {
+        "status": "OK",
+        "sources": [{"title": "S", "content_depth": "DEEP_READ"}],
+        "retrieval": {
+            "channels": {"news": {"status": "HEALTHY"}},
+            "raw_acquisition_pool": {"sources": [{"readable_text": big_body}] * 5},
+            "discovery_funnel": {"rows": [big_body]},
+            "acquisition_attempts": [{"raw": big_body}],
+            "query_records": [{"q": big_body}],
+        },
+        "retrieval_trace": {"raw_acquisition_pool": {"sources": [{"readable_text": big_body}] * 5}},
+        "deep_research_trace": {"raw_acquisition_pool": {"sources": [{"readable_text": big_body}] * 5}},
+        "research_corpus": {
+            "funnel": {"candidates_found": 2},
+            "raw_acquisition_pool": {"sources": [{"readable_text": big_body}] * 5},
+            "raw_candidates": [{"id": "c1", "title": "C1", "url": "https://a.test", "content": big_body, "metadata": {"transport": big_body}}],
+            "ranked_candidates": [{"id": "c1", "title": "C1", "url": "https://a.test", "content": big_body, "metadata": {"transport": big_body}}],
+            "deep_read_sources": [{"id": "c1", "title": "C1", "url": "https://a.test", "content": big_body, "snippet": "short"}],
+            "findings": [{"id": "f1"}],
+        },
+        "evidence": [{"id": "e1", "title": "E1", "snippet": "kept snippet", "content": big_body, "metadata": {"honest_disclosure": "ok"}}],
+        "scrape_showcase": showcase,
+        "social_signals": socials,
+        "unified_report": {
+            "scrape_showcase": showcase,
+            "social_signals": socials,
+            "evidence": [{"id": "e1", "title": "E1"}],
+        },
+    }
+    compacted = research_stream._compact_stream_result(raw_result)
+    assert "retrieval_trace" not in compacted
+    assert "deep_research_trace" not in compacted
+    assert "scrape_showcase" not in compacted
+    assert "social_signals" not in compacted
+    assert compacted["unified_report"]["scrape_showcase"] == showcase
+    assert compacted["unified_report"]["social_signals"] == socials
+    assert compacted["retrieval"]["channels"] == {"news": {"status": "HEALTHY"}}
+    assert "raw_acquisition_pool" not in compacted["retrieval"]
+    assert "raw_acquisition_pool" not in compacted["research_corpus"]
+    assert compacted["research_corpus"]["funnel"] == {"candidates_found": 2}
+    assert compacted["research_corpus"]["findings"] == [{"id": "f1"}]
+    assert len(compacted["research_corpus"]["raw_candidates"]) == 1
+    assert len(compacted["research_corpus"]["deep_read_sources"]) == 1
+    assert compacted["evidence"][0]["snippet"] == "kept snippet"
+    assert compacted["evidence"][0]["metadata"]["honest_disclosure"] == "ok"
+    assert len(json.dumps(compacted)) < 10_000
+    # Original dict is never mutated (non-stream REST & SQLite history stay intact).
+    assert "retrieval_trace" in raw_result
+    assert len(raw_result["evidence"][0]["content"]) == 20_000

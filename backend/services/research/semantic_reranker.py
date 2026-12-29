@@ -104,12 +104,14 @@ class SemanticReranker:
             if dev is None:
                 dev = "cuda" if torch.cuda.is_available() else "cpu"
 
+            allow_download = os.getenv("AEGIS_ALLOW_MODEL_DOWNLOAD", "0").strip() in ("1", "true", "True")
             self.device_used = dev
-            logger.info("Initializing SemanticReranker with model '%s' on %s", self.model_name, dev)
+            logger.info("Initializing SemanticReranker with model '%s' on %s (local_files_only=%s)", self.model_name, dev, not allow_download)
             self._model = CrossEncoder(
                 self.model_name,
                 max_length=512,
                 device=dev,
+                local_files_only=not allow_download,
             )
             self._available = True
             logger.info("SemanticReranker successfully initialized on %s", dev)

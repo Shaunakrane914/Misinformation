@@ -238,7 +238,7 @@ class ScoutAgent:
                 "z_score": None,
                 "currency": resolution.get("currency"),
                 "is_crashing": None,
-                "data_source": ("No listing selected: multiple Lenovo markets/currencies exist; company research continues without a quote."
+                "data_source": (f"No listing selected: multiple {company_name} markets/currencies exist; company research continues without a quote."
                                 if resolution["status"] == "AMBIGUOUS_LISTING" else
                                 "Listing unresolved; company research continues without a quote." if not sym else
                                 "Unavailable: market quote retrieval did not return a validated usable price")
@@ -539,6 +539,8 @@ class ScoutAgent:
             },
             "retrieval_trace": retrieval_trace,
             "sources": all_sources,
+            "social_signals": __import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(research_res),
+            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(research_res, target=company_name, domain="financial", social_signals=__import__("backend.services.research.social_signals", fromlist=["collect_social_signals"]).collect_social_signals(research_res)) if research_res is not None else None,
             "news": {
                 "company": legacy_company_articles,
                 "ceo": [],

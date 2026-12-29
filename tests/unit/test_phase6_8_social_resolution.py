@@ -89,13 +89,13 @@ class TestWikidataXResolver:
             }
         }
 
-        with patch("urllib.request.urlopen") as mock_urlopen:
-            resp_search = MagicMock()
-            resp_search.__enter__.return_value.read.return_value = json_bytes(mock_search_data)
-            resp_claims = MagicMock()
-            resp_claims.__enter__.return_value.read.return_value = json_bytes(mock_claims_data)
-            mock_urlopen.side_effect = [resp_search, resp_claims]
-
+        from backend.infrastructure.acquisition.network.http import BoundedHTTPResponse
+        resp_search = BoundedHTTPResponse(json_bytes(mock_search_data), "https://www.wikidata.org/w/api.php", 200, "application/json", {}, 1, 1)
+        resp_claims = BoundedHTTPResponse(json_bytes(mock_claims_data), "https://www.wikidata.org/w/api.php", 200, "application/json", {}, 1, 1)
+        with patch(
+            "backend.infrastructure.acquisition.resolution.social_resolver.fetch_public_http",
+            side_effect=[resp_search, resp_claims],
+        ):
             candidates = resolver._query_wikidata_live("Tesla Custom Test")
             assert len(candidates) == 1
             assert candidates[0].handle == "Tesla"
@@ -324,13 +324,13 @@ class TestWikidataDynamicResolution:
             }
         }
 
-        with patch("urllib.request.urlopen") as mock_urlopen:
-            resp_search = MagicMock()
-            resp_search.__enter__.return_value.read.return_value = json_bytes(mock_search_data)
-            resp_claims = MagicMock()
-            resp_claims.__enter__.return_value.read.return_value = json_bytes(mock_claims_data)
-            mock_urlopen.side_effect = [resp_search, resp_claims]
-
+        from backend.infrastructure.acquisition.network.http import BoundedHTTPResponse
+        resp_search = BoundedHTTPResponse(json_bytes(mock_search_data), "https://www.wikidata.org/w/api.php", 200, "application/json", {}, 1, 1)
+        resp_claims = BoundedHTTPResponse(json_bytes(mock_claims_data), "https://www.wikidata.org/w/api.php", 200, "application/json", {}, 1, 1)
+        with patch(
+            "backend.infrastructure.acquisition.resolution.social_resolver.fetch_public_http",
+            side_effect=[resp_search, resp_claims],
+        ):
             candidates = resolver.resolve("Anthropic")
             assert len(candidates) == 1
             cand = candidates[0]

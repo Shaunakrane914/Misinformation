@@ -12,6 +12,7 @@ Endpoints for:
 import asyncio
 import json
 import logging
+import os
 import threading
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -39,19 +40,72 @@ def _sync_investigation_status(payload, report):
 
 router = APIRouter()
 
-# Lazy-loaded agent getters
+class _BoundedScanAdmission:
+    """Lock-compatible bounded concurrency admission controller (default 4 concurrent stateless scans)."""
+
+    def __init__(self, capacity: int = 4) -> None:
+        self.capacity = max(1, int(capacity))
+        self._sem = threading.BoundedSemaphore(self.capacity)
+        self._mu = threading.Lock()
+        self._active = 0
+
+    def acquire(self, blocking: bool = False) -> bool:
+        acquired = self._sem.acquire(blocking=blocking)
+        if acquired:
+            with self._mu:
+                self._active += 1
+        return acquired
+
+    def release(self) -> None:
+        with self._mu:
+            if self._active <= 0:
+                raise RuntimeError("release unlocked admission controller")
+            self._active -= 1
+        self._sem.release()
+
+    def locked(self) -> bool:
+        with self._mu:
+            return self._active >= self.capacity
+
+
+_MAX_AGENT_CONCURRENCY = max(1, int(os.getenv("AEGIS_AGENT_MAX_CONCURRENCY", "4")))
+
+# Lazy-loaded agent getters (retained for compatibility) + stateless per-request factories
 _scout_agent = None
 _trending_agent = None
 _brandshield_agent = None
 _personal_agent = None
-_scan_locks = {name: threading.Lock() for name in ("scout", "trending", "brandshield", "personal")}
+_scan_locks = {
+    name: _BoundedScanAdmission(_MAX_AGENT_CONCURRENCY)
+    for name in ("scout", "trending", "brandshield", "personal")
+}
+
+
+def create_scout_agent():
+    from backend.agents.scout_agent import ScoutAgent
+    return ScoutAgent()
+
+
+def create_trending_agent():
+    return TrendingAgent()
+
+
+def create_brandshield_agent():
+    from backend.agents.brandshield_agent import BrandShieldAgent
+    return BrandShieldAgent()
+
+
+def create_personal_agent():
+    from backend.agents.personal_agent import PersonalWatchAgent
+    return PersonalWatchAgent()
 
 
 def _run_bounded_scan(name, callback, research_profile=None):
-    """Protect mutable agent session state without blocking the event loop.
+    """Bound concurrent specialist scans without blocking the asyncio event loop.
 
-    Busy scans are rejected, not queued without limit. The lock is acquired in
-    the worker and covers initialization plus the complete synchronous scan.
+    Each scan instantiates an isolated agent instance so concurrent scans up to
+    the configured semaphore capacity cannot share mutable session state.
+    Requests exceeding capacity are rejected with 429 rather than queued unboundedly.
     """
     lock = _scan_locks[name]
     if not lock.acquire(blocking=False):
@@ -74,35 +128,38 @@ def _run_bounded_scan(name, callback, research_profile=None):
         lock.release()
 
 
-def get_scout_agent():
+def _default_get_scout_agent():
     global _scout_agent
     if _scout_agent is None:
-        from backend.agents.scout_agent import ScoutAgent
-        _scout_agent = ScoutAgent()
+        _scout_agent = create_scout_agent()
     return _scout_agent
 
 
-def get_trending_agent():
+def _default_get_trending_agent():
     global _trending_agent
     if _trending_agent is None:
-        _trending_agent = TrendingAgent()
+        _trending_agent = create_trending_agent()
     return _trending_agent
 
 
-def get_brandshield_agent():
+def _default_get_brandshield_agent():
     global _brandshield_agent
     if _brandshield_agent is None:
-        from backend.agents.brandshield_agent import BrandShieldAgent
-        _brandshield_agent = BrandShieldAgent()
+        _brandshield_agent = create_brandshield_agent()
     return _brandshield_agent
 
 
-def get_personal_agent():
+def _default_get_personal_agent():
     global _personal_agent
     if _personal_agent is None:
-        from backend.agents.personal_agent import PersonalWatchAgent
-        _personal_agent = PersonalWatchAgent()
+        _personal_agent = create_personal_agent()
     return _personal_agent
+
+
+get_scout_agent = _default_get_scout_agent
+get_trending_agent = _default_get_trending_agent
+get_brandshield_agent = _default_get_brandshield_agent
+get_personal_agent = _default_get_personal_agent
 
 
 # ── Request Models ───────────────────────────────────────────────────────────
@@ -229,7 +286,8 @@ async def analyze_stock_live(request: ScoutAnalyzeRequest):
     logger.info(f"[API] POST /api/scout/analyze - ticker={request.ticker}")
     try:
         def analyze():
-            return get_scout_agent().analyze_stock(ticker=request.ticker, query=request.query)
+            agent = create_scout_agent() if get_scout_agent is _default_get_scout_agent else get_scout_agent()
+            return agent.analyze_stock(ticker=request.ticker, query=request.query)
         result = await asyncio.to_thread(_run_bounded_scan, "scout", analyze, request.research_profile)
 
         # If stock price is 0, attempt live quote fallback
@@ -244,7 +302,12 @@ async def analyze_stock_live(request: ScoutAnalyzeRequest):
                 query=request.query or request.ticker,
                 scout_data=result,
             )
-            result["unified_report"] = _unified.to_dict()
+            _ur_dict = _unified.to_dict()
+            if result.get("social_signals"):
+                _ur_dict["social_signals"] = result["social_signals"]
+            if result.get("scrape_showcase"):
+                _ur_dict["scrape_showcase"] = result["scrape_showcase"]
+            result["unified_report"] = _ur_dict
             _sync_investigation_status(result, _unified)
         except Exception as _ur_err:
             logger.warning(f"[Scout] unified_report assembly note: {_ur_err}")
@@ -255,8 +318,8 @@ async def analyze_stock_live(request: ScoutAnalyzeRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Error in scout analysis: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        logger.error(f"[API] Error in scout analysis: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Scout analysis failed")
 
 
 # ── Trending Agent ───────────────────────────────────────────────────────────
@@ -271,7 +334,8 @@ async def trending_scan(request: TrendingScanRequest):
         if request.query:
             ident_dict["claim_text"] = request.query
         def scan():
-            return get_trending_agent().scan(
+            agent = create_trending_agent() if get_trending_agent is _default_get_trending_agent else get_trending_agent()
+            return agent.scan(
                 target_name, identifiers=ident_dict, category=request.category, mode=request.mode
             )
         result = await asyncio.to_thread(_run_bounded_scan, "trending", scan, request.research_profile)
@@ -288,7 +352,12 @@ async def trending_scan(request: TrendingScanRequest):
                 query=request.query or target_name,
                 trend_data=result,
             )
-            result["unified_report"] = _unified.to_dict()
+            _ur_dict = _unified.to_dict()
+            if result.get("social_signals"):
+                _ur_dict["social_signals"] = result["social_signals"]
+            if result.get("scrape_showcase"):
+                _ur_dict["scrape_showcase"] = result["scrape_showcase"]
+            result["unified_report"] = _ur_dict
             _sync_investigation_status(result, _unified)
         except Exception as _ur_err:
             logger.warning(f"[Trending] unified_report assembly note: {_ur_err}")
@@ -299,21 +368,21 @@ async def trending_scan(request: TrendingScanRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Trending scan failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Trending scan failed: {str(e)}")
+        logger.error(f"[API] Trending scan failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Trending scan failed")
 
 
 @router.post("/api/defense/generate", tags=["Trending & Contagion Agent"], summary="Generate Rapid Crisis PR Defense Statement")
-def generate_defense_endpoint(request: DefenseRequest):
-    """Generate a PR defense statement using Gemini."""
+def generate_defense_endpoint(request: DefenseRequest, _operator: None = Depends(require_response_operator)):
+    """Operator-gated PR defense statement generator using Gemini."""
     logger.info("[API] POST /api/defense/generate")
     try:
         from backend.services.intelligence import generate_defense
         statement = generate_defense(request.rumor_text)
         return {"defense_statement": statement}
     except Exception as e:
-        logger.error(f"[API] Defense generation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Defense generation failed: {str(e)}")
+        logger.error(f"[API] Defense generation failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Defense generation failed")
 
 
 @router.get("/api/trending-news", tags=["Trending & Contagion Agent"], summary="Real-Time Market Moving Google News Feeds")
@@ -343,8 +412,8 @@ def get_trending_news():
 
         return {"items": news_items, "count": len(news_items)}
     except Exception as e:
-        logger.error(f"[API] Error fetching trending news: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch trending news: {str(e)}")
+        logger.error(f"[API] Error fetching trending news: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to fetch trending news")
 
 
 # ── Personal Watch Agent ─────────────────────────────────────────────────────
@@ -382,7 +451,12 @@ async def personal_watch_scan(request: PersonalScanRequest):
                 personal_data=results if isinstance(results, dict) else {},
             )
             if isinstance(results, dict):
-                results["unified_report"] = _unified.to_dict()
+                _ur_dict = _unified.to_dict()
+                if results.get("social_signals"):
+                    _ur_dict["social_signals"] = results["social_signals"]
+                if results.get("scrape_showcase"):
+                    _ur_dict["scrape_showcase"] = results["scrape_showcase"]
+                results["unified_report"] = _ur_dict
                 _sync_investigation_status(results, _unified)
         except Exception as _ur_err:
             logger.warning(f"[PersonalWatch] unified_report assembly note: {_ur_err}")
@@ -392,8 +466,8 @@ async def personal_watch_scan(request: PersonalScanRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Personal Watch scan failed: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Scan failed: {str(e)}")
+        logger.error(f"[API] Personal Watch scan failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Personal Watch scan failed")
 
 
 # ── BrandShield Agent ────────────────────────────────────────────────────────
@@ -409,7 +483,8 @@ async def brandshield_scan(request: BrandShieldScanRequest):
     logger.info(f"[API] POST /api/brandshield/scan - brand={request.brand_name}")
     try:
         def scan():
-            return get_brandshield_agent().scan(brand_name=request.brand_name, query=request.query)
+            agent = create_brandshield_agent() if get_brandshield_agent is _default_get_brandshield_agent else get_brandshield_agent()
+            return agent.scan(brand_name=request.brand_name, query=request.query)
         results = await asyncio.to_thread(_run_bounded_scan, "brandshield", scan, request.research_profile)
 
         # ── Unified Report (schema v3.8.0) ────────────────────────────────────
@@ -419,7 +494,12 @@ async def brandshield_scan(request: BrandShieldScanRequest):
                 brand_data=results if isinstance(results, dict) else {},
             )
             if isinstance(results, dict):
-                results["unified_report"] = _unified.to_dict()
+                _ur_dict = _unified.to_dict()
+                if results.get("social_signals"):
+                    _ur_dict["social_signals"] = results["social_signals"]
+                if results.get("scrape_showcase"):
+                    _ur_dict["scrape_showcase"] = results["scrape_showcase"]
+                results["unified_report"] = _ur_dict
                 _sync_investigation_status(results, _unified)
         except Exception as _ur_err:
             logger.warning(f"[BrandShield] unified_report assembly note: {_ur_err}")
@@ -429,8 +509,8 @@ async def brandshield_scan(request: BrandShieldScanRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] BrandShield scan failed: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"BrandShield scan failed: {str(e)}")
+        logger.error(f"[API] BrandShield scan failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="BrandShield scan failed")
 
 
 # ── War Room & Incident Response ─────────────────────────────────────────────
@@ -531,5 +611,5 @@ def deploy_response(request: DeployResponseRequest, _operator: None = Depends(re
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Error deploying response: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error deploying response: {str(e)}")
+        logger.error(f"[API] Error deploying response: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error deploying response")

@@ -7,6 +7,8 @@
   <meta name="description" content="View investigation timeline, evidence records, and final assessment for any claim ID.">
   <link rel="stylesheet" href="aegis-theme.css">
   <script src="forensic-explorer.js"></script>
+  <script src="intelligence-transformer.js"></script>
+  <script src="aegis-graphs.js"></script>
   <script src="unified-report-renderer.js"></script>
   <style>
     .status-container {
@@ -261,16 +263,17 @@
       .status-container { padding-left: 20px; padding-right: 20px; }
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
   <script>window.AEGIS_ACTIVE='status';</script>
   <script src="aegis-nav.js"></script>
 
-  <div class="status-container">
+  <main id="main-content" class="status-container">
     <div class="ae-reveal" style="margin-bottom:32px;">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;margin-bottom:6px;">// INVESTIGATION STATUS</div>
       <h1 style="font-size:clamp(2rem, 3.5vw, 2.6rem);font-weight:800;letter-spacing:-0.03em;color:#fff;">
-        Claim Status &amp; Investigation Log
+        Open an investigation
       </h1>
       <p style="color:var(--text-muted);font-size:0.98rem;max-width:600px;margin-top:6px;">
         Open a saved report link or enter its full ID to inspect the original result and evidence.
@@ -279,19 +282,19 @@
 
     <!-- Input Card -->
     <div class="status-input-card ae-reveal">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);margin-bottom:12px;">// CLAIM ID LOOKUP</div>
+      <label for="claimIdInput" style="display:block;font-family:var(--font-mono);font-size:0.78rem;color:var(--accent);margin-bottom:12px;">Report link or full ID</label>
       <div class="status-row">
-        <input type="text" id="claimIdInput" placeholder="Enter claim ID (e.g. 9c8c267e-0c08-46d9-ba6a-04cabd4313f2)">
-        <button id="checkBtn" onclick="checkStatus()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input type="text" id="claimIdInput" placeholder="Paste a report link, report ID or claim ID">
+        <button type="button" id="checkBtn" onclick="checkStatus()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           Check Status
         </button>
       </div>
     </div>
 
     <!-- Result area -->
-    <div id="resultArea"></div>
-  </div>
+    <div id="resultArea" aria-live="polite"></div>
+  </main>
 
   <footer class="ae-footer">
     <div>
@@ -309,7 +312,7 @@
     const BACKEND = (typeof window !== 'undefined' && window.AEGIS_API_BASE)
       ? window.AEGIS_API_BASE.replace(/\/+$/, '')
       : '';
-    let autoRefreshTimer = null;
+    let autoRefreshTimer = null, refreshPaused = false;
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlId = urlParams.get('report') || urlParams.get('id');
@@ -322,12 +325,19 @@
       if (e.key === 'Enter') checkStatus();
     });
 
+    document.getElementById('claimIdInput').addEventListener('input',()=>{
+      clearTimeout(autoRefreshTimer);
+      statusRequestController?.abort();
+      document.getElementById('resultArea').replaceChildren();
+      clearInterval(statusTimerInterval);
+    });
+
     function verdictBadgeClass(v) {
       if (!v) return 'v-pending';
-      const lv = v.toLowerCase();
-      if (lv === 'true') return 'v-true';
-      if (lv === 'false') return 'v-false';
-      if (lv.includes('mislead')) return 'v-mislead';
+      const lv = String(v).toLowerCase();
+      if (lv === 'true' || lv === 'supported' || lv === 'verified') return 'v-true';
+      if (lv === 'false' || lv === 'refuted') return 'v-false';
+      if (lv.includes('mislead') || lv === 'outdated' || lv === 'mixed') return 'v-mislead';
       return 'v-pending';
     }
 
@@ -495,28 +505,58 @@
 
       if (isPending) {
         html += `<div class="info-banner warn" style="margin-top:20px;">
-          Investigation in progress — refreshing status in 5 seconds...
+          Investigation in progress. <button type="button" id="pauseStatus">${refreshPaused?'Resume refresh':'Pause 5-second refresh'}</button>
         </div>`;
         clearTimeout(autoRefreshTimer);
-        autoRefreshTimer = setTimeout(() => checkStatus(true), 5000);
+        if(!refreshPaused)autoRefreshTimer = setTimeout(() => checkStatus(true), 5000);
       }
 
       html += `</div>`;
       area.innerHTML = html;
 
+      if(isPending){
+        const pause=document.getElementById('pauseStatus');
+        pause.onclick=()=>{
+          clearTimeout(autoRefreshTimer);
+          refreshPaused=!refreshPaused;
+          pause.textContent=refreshPaused?'Resume refresh':'Pause 5-second refresh';
+          if(!refreshPaused)checkStatus(true);
+        };
+      }
       // Mount Forensic Explorer
       const fMount = document.getElementById('statusForensicMount');
-      if (fMount && window.ForensicExplorer && data.id) {
+      const resolvedId = data.claim_id || data.id;
+      if (fMount && window.ForensicExplorer && resolvedId) {
         const explorer = new window.ForensicExplorer(fMount);
-        explorer.loadFromClaimId(data.id);
+        explorer.loadFromClaimId(resolvedId);
       }
     }
 
     let statusTimerInterval = null;
+    let statusRequestController = null;
 
     async function checkStatus(silent = false) {
-      const id = document.getElementById('claimIdInput').value.trim();
-      if (!id) return;
+      let id = document.getElementById('claimIdInput').value.trim();
+      if(!silent)refreshPaused=false;
+      if(id.includes('?')){
+        try{
+          const params=new URL(id,window.location.href).searchParams;
+          id=params.get('report')||params.get('id')||'';
+        }catch{id=''}
+      }
+      if(!/^(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|[\da-f]{64})$/i.test(id)){
+        clearTimeout(autoRefreshTimer);
+        document.getElementById('resultArea').textContent='Enter a full report ID, claim ID or an Aegis status link.';
+        return;
+      }
+
+      clearTimeout(autoRefreshTimer);
+      autoRefreshTimer = null;
+      if (statusRequestController) {
+        try { statusRequestController.abort(); } catch (_) {}
+      }
+      statusRequestController = new AbortController();
+      const reqSignal = statusRequestController.signal;
 
       const btn = document.getElementById('checkBtn');
       const area = document.getElementById('resultArea');
@@ -539,9 +579,6 @@
                 <span style="width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--accent);"></span>
                 <span>0.0s elapsed</span>
               </div>
-            </div>
-            <div class="ae-progress-track">
-              <div class="ae-progress-fill" id="statusProgressFill" style="width:30%;background:linear-gradient(90deg, #00e5ff, #6366f1, #10b981);"></div>
             </div>
             <div class="ae-skeleton-grid">
               <div class="ae-skeleton-card">
@@ -574,15 +611,23 @@
         ];
 
         for (const ep of endpoints) {
+          if (reqSignal.aborted) return;
           try {
-            const res = await fetch(ep, { signal: AbortSignal.timeout(8000) });
+            const combined = (typeof AbortSignal !== 'undefined' && AbortSignal.any)
+              ? AbortSignal.any([reqSignal, AbortSignal.timeout(8000)])
+              : reqSignal;
+            const res = await fetch(ep, { signal: combined });
             if (res.ok) {
               data = await res.json();
               break;
             }
             if (res.status >= 500) lookupUnavailable = true;
-          } catch (_) { lookupUnavailable = true; }
+          } catch (_) {
+            if (reqSignal.aborted) return;
+            lookupUnavailable = true;
+          }
         }
+        if (reqSignal.aborted) return;
 
         if (statusTimerInterval) {
           clearInterval(statusTimerInterval);
@@ -593,9 +638,9 @@
         if (data.unified_report) {
           area.innerHTML = '<div id="savedReport"></div>';
           window.renderUnifiedReport(document.getElementById('savedReport'), data.unified_report);
+          window.openAegisReader?.(data,'saved',data.unified_report._meta?.query);
           document.title = String(data.unified_report._meta?.query || 'Saved investigation') + ' - Aegis';
         } else renderResult(data);
-        window.aegisAudio && window.aegisAudio.playSuccess();
       } catch (err) {
         if (statusTimerInterval) {
           clearInterval(statusTimerInterval);

@@ -38,18 +38,22 @@ class GeminiProvider(LLMProvider):
         if not self.is_available():
             raise RuntimeError("GeminiProvider unavailable: No API keys configured.")
         selected_model = model or MODEL
-        if selected_model != MODEL or len(prompt) > 6000 or kwargs.get("max_attempts", 1) != 1:
+        purpose = kwargs.get("purpose")
+        is_claim_purpose = purpose in {"claim_synthesis", "claim_stance_nli"}
+        max_prompt_chars = 12000 if is_claim_purpose else 6000
+        max_token_cap = 512 if is_claim_purpose else 160
+        if selected_model != MODEL or len(prompt) > max_prompt_chars or kwargs.get("max_attempts", 1) != 1:
             raise AdvisoryPolicyError("Only bounded strict-identity Flash-Lite advice is permitted")
         tokens = kwargs.get("max_output_tokens", 160)
-        if type(tokens) is not int or not 1 <= tokens <= 160:
-            raise AdvisoryPolicyError("Advisory output limit is 160 tokens")
-        timeout = min(2.0, float(kwargs.get("timeout", 2.0)))
+        if type(tokens) is not int or not 1 <= tokens <= max_token_cap:
+            raise AdvisoryPolicyError(f"Advisory output limit is {max_token_cap} tokens")
+        timeout = min(10.0 if is_claim_purpose else 2.0, float(kwargs.get("timeout", 2.0)))
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("LLM timeout must be finite and positive")
         payload = {"contents": [{"parts": [{"text": prompt}]}],
-                   "generationConfig": {"maxOutputTokens": tokens, "responseMimeType": "application/json"}}
+                   "generationConfig": {"maxOutputTokens": tokens, "temperature": 0.0, "responseMimeType": "application/json"}}
         started = time.perf_counter()
-        with reserve_request(kwargs.get("purpose")):
+        with reserve_request(purpose, provider_name="gemini", failover_attempt=bool(kwargs.get("_failover_attempt", False))):
             # Exactly the first configured credential; never rotate or fallback.
             try:
                 response = requests.post(

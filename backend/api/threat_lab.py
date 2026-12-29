@@ -30,20 +30,23 @@ router = APIRouter(tags=["Threat Intelligence Lab"])
 class SyntheticDetectRequest(BaseModel):
     text: Optional[str] = Field(
         None,
+        max_length=20000,
         description="Text sample to test with Mandelbrot rank-frequency regression.",
         json_schema_extra={"example": "The implementation of distributed consensus protocols in decentralized architectures demonstrates significant advancements in fault-tolerant computing paradigms."}
     )
-    claim: Optional[str] = Field(None, description="Alternative field for claim text.")
+    claim: Optional[str] = Field(None, max_length=20000, description="Alternative field for claim text.")
 
 
 class BlastRadiusRequest(BaseModel):
     topic: Optional[str] = Field(
         "Global Cloud Infrastructure",
+        max_length=500,
         description="Epicenter topic or entity.",
         json_schema_extra={"example": "Global Cloud Infrastructure"}
     )
     claim: Optional[str] = Field(
         "Massive zero-day exploit crippling tier-1 data centers worldwide",
+        max_length=10000,
         description="Viral claim text to simulate.",
         json_schema_extra={"example": "Massive zero-day exploit crippling tier-1 data centers worldwide"}
     )
@@ -53,6 +56,7 @@ class BlastRadiusRequest(BaseModel):
 class ConsensusRequest(BaseModel):
     claim: str = Field(
         ...,
+        max_length=10000,
         description="Claim to arbitrate via 3-node Byzantine Fault-Tolerant consensus.",
         json_schema_extra={"example": "5G telecommunication towers cause cellular oxygen deprivation and viral mutations."}
     )
@@ -93,8 +97,8 @@ async def lab_blast_radius(req: BlastRadiusRequest):
         res = simulate_hawkes_contagion(topic=topic, claim=claim, horizon_hours=req.duration_hours or 24)
         return JSONResponse(res)
     except Exception as e:
-        logger.error(f"[Hawkes Simulation] Error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[Hawkes Simulation] Error: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Contagion simulation failed")
 
 
 @router.post(

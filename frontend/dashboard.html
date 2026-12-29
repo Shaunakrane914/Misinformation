@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Investigation Dashboard — Aegis Protocol</title>
   <link rel="stylesheet" href="aegis-theme.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     .db-container {
       max-width: 1300px;
@@ -55,8 +54,6 @@
       width: 8px; height: 8px;
       border-radius: 50%;
       background: var(--emerald);
-      box-shadow: 0 0 10px var(--emerald);
-      animation: pulseDot 1.5s infinite;
     }
     .db-live-text {
       font-size: 0.8rem;
@@ -261,21 +258,22 @@
       .db-container { padding-left: 20px; padding-right: 20px; }
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
   <script>window.AEGIS_ACTIVE='dashboard';</script>
   <script src="aegis-nav.js"></script>
-  <script src="forensic-explorer.js" defer></script>
   <script src="dashboard.js" defer></script>
 
-  <div class="db-container">
+  <main id="main-content" class="db-container">
     <div class="db-layout ae-reveal">
 
       <!-- LEFT: Claims Feed -->
       <div class="db-feed">
         <div class="db-feed-header">
           <div>
-            <div class="db-title">Investigation Dashboard</div>
+            <h1 class="db-title">Recent investigations</h1>
             <div class="db-live-row" id="dbStatusRow">
               <div class="db-live-dot" id="dbStatusDot" style="background:#818cf8;box-shadow:none;animation:none;"></div>
               <span class="db-live-text" id="dbStatusText" style="color:#818cf8;">YOUR SAVED REPORTS</span>
@@ -285,26 +283,28 @@
         </div>
 
         <!-- Status banner -->
-        <div id="statusBanner" class="waking">
+        <div id="statusBanner" class="waking" role="status" aria-live="polite">
           Loading saved report links…
         </div>
 
         <!-- Toolbar -->
         <div class="db-toolbar">
           <div class="db-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
             </svg>
             <input type="text" id="searchInput" aria-label="Search saved investigations" placeholder="Search investigations…">
           </div>
-          <div class="db-filters">
-            <button class="db-filter-btn active" data-filter="all">All</button>
-            <button class="db-filter-btn" data-filter="scout">Scout</button>
-            <button class="db-filter-btn" data-filter="brandshield">BrandShield</button>
-            <button class="db-filter-btn" data-filter="trending">Trending</button>
+          <div class="db-filters" role="group" aria-label="Filter investigations by workspace">
+            <button type="button" class="db-filter-btn active" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="db-filter-btn" data-filter="claim_verifier" aria-pressed="false">Claims</button>
+            <button type="button" class="db-filter-btn" data-filter="scout" aria-pressed="false">Scout</button>
+            <button type="button" class="db-filter-btn" data-filter="brandshield" aria-pressed="false">BrandShield</button>
+            <button type="button" class="db-filter-btn" data-filter="trending" aria-pressed="false">Trending</button>
+            <button type="button" class="db-filter-btn" data-filter="personal_watch" aria-pressed="false">Personal Watch</button>
           </div>
-          <button class="db-filter-btn" data-filter="personal_watch">Personal Watch</button><button class="db-refresh-btn" id="refreshBtn">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <button type="button" class="db-refresh-btn" id="refreshBtn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
               <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
               <path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
               <path d="M8 16H3v5"/>
@@ -313,12 +313,28 @@
           </button>
         </div>
 
+        <div id="undoRemoval" role="status"></div>
         <div id="claimsContainer"></div>
+        <nav id="historyPager" aria-label="History pages"></nav>
       </div>
 
-      <aside class="db-sidebar"><h2>Keep a report</h2><p>Open a saved report to copy its full ID or direct link. This list uses links saved in this browser; it does not expose other users' investigations.</p><p>Reports depend on the server's retained storage. Export important results; clearing browser data removes this list.</p><a href="status.html">Look up a full report ID</a></aside>
+      <aside class="db-sidebar">
+        <h2>On this browser</h2>
+        <p>Keep up to 50 search labels and links here. Removing a link leaves the server copy untouched.</p>
+        <label><input type="checkbox" id="rememberSearch"> Remember new searches</label>
+        <a href="status.html">Open a link or full ID ↗</a>
+        <hr>
+        <h2>Compare coverage</h2>
+        <p>Select two saved reports to review their sources side by side.</p>
+        <button id="compareHistory" disabled>Compare selected (0/2)</button>
+      </aside>
     </div>
-  </div>
+    <dialog id="historyCompare" aria-labelledby="compareTitle">
+      <form method="dialog"><button aria-label="Close comparison">×</button></form>
+      <h2 id="compareTitle">Compare coverage</h2>
+      <div id="compareBody"></div>
+    </dialog>
+  </main>
 
   <footer class="ae-footer">
     <div>

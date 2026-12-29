@@ -25,17 +25,30 @@ class ResearchProfile:
     max_wrapper_reads: int = 3
     max_discovery_reads: int = 8
     max_capture_chars: int = 400_000
+    max_body_chars: int = 20_000
 
     def __post_init__(self):
         # Even programmatically supplied profiles cannot open unlimited fanout.
-        bounds = {
-            "max_candidates": (1, 120), "max_queries": (1, 24),
-            "results_per_query": (1, 12), "max_reads": (1, 25),
-            "concurrency": (1, 4), "max_host_reads": (1, 8),
-            "host_concurrency": (1, 2), "max_operations": (1, 80),
-            "max_wrapper_reads": (0, 3), "max_discovery_reads": (0, 10),
-            "max_capture_chars": (12_000, 500_000),
-        }
+        if self.name == "EXTENDED":
+            bounds = {
+                "max_candidates": (1, 350), "max_queries": (1, 36),
+                "results_per_query": (1, 20), "max_reads": (1, 120),
+                "concurrency": (1, 12), "max_host_reads": (1, 20),
+                "host_concurrency": (1, 3), "max_operations": (1, 400),
+                "max_wrapper_reads": (0, 30), "max_discovery_reads": (0, 40),
+                "max_capture_chars": (12_000, 4_000_000),
+                "max_body_chars": (12_000, 120_000),
+            }
+        else:
+            bounds = {
+                "max_candidates": (1, 120), "max_queries": (1, 24),
+                "results_per_query": (1, 12), "max_reads": (1, 25),
+                "concurrency": (1, 4), "max_host_reads": (1, 8),
+                "host_concurrency": (1, 2), "max_operations": (1, 80),
+                "max_wrapper_reads": (0, 3), "max_discovery_reads": (0, 10),
+                "max_capture_chars": (12_000, 500_000),
+                "max_body_chars": (12_000, 48_000),
+            }
         for name, (minimum, maximum) in bounds.items():
             value = getattr(self, name)
             if type(value) is not int or not minimum <= value <= maximum:
@@ -60,8 +73,15 @@ STANDARD = ResearchProfile("STANDARD", 60, 12, 8, 14, 150.0, 55.0,
                            max_host_reads=5, max_operations=48,
                            max_wrapper_reads=2, max_discovery_reads=5)
 DEEP = ResearchProfile("DEEP", 100, 18, 10, 24, 240.0, 90.0,
-                      max_operations=80)
-PROFILES = {profile.name: profile for profile in (QUICK, STANDARD, DEEP)}
+                      max_operations=80, max_body_chars=48_000)
+EXTENDED = ResearchProfile(
+    "EXTENDED", 260, 24, 15, 100, 180.0, 60.0,
+    read_window_seconds=25.0, concurrency=10, max_host_reads=16,
+    host_concurrency=2, host_spacing_seconds=0.08, max_operations=320,
+    max_wrapper_reads=20, max_discovery_reads=25,
+    max_capture_chars=3_500_000, max_body_chars=60_000,
+)
+PROFILES = {profile.name: profile for profile in (QUICK, STANDARD, DEEP, EXTENDED)}
 
 
 def get_research_profile(value: Union[str, ResearchProfile] = "STANDARD", *,
@@ -69,7 +89,7 @@ def get_research_profile(value: Union[str, ResearchProfile] = "STANDARD", *,
     """Resolve a named mode; request overrides may only reduce its hard caps."""
     profile = value if isinstance(value, ResearchProfile) else PROFILES.get(str(value).upper())
     if profile is None:
-        raise ValueError("Unknown research profile; choose QUICK, STANDARD or DEEP")
+        raise ValueError("Unknown research profile; choose QUICK, STANDARD, DEEP or EXTENDED")
     changes = {}
     if timeout_seconds is not None:
         timeout = min(profile.timeout_seconds, max(1.0, float(timeout_seconds)))

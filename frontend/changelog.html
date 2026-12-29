@@ -42,9 +42,8 @@
       width: 10px; height: 10px;
       border-radius: 50%;
       background: var(--accent);
-      box-shadow: 0 0 12px var(--accent);
     }
-    .cl-version.latest::before { background: var(--emerald); box-shadow: 0 0 14px var(--emerald); }
+    .cl-version.latest::before { background: var(--emerald); }
     .cl-version-header {
       display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
       margin-bottom: 8px;
@@ -99,15 +98,17 @@
       .cl-body  { padding: 36px 20px 60px; }
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
   <script>window.AEGIS_ACTIVE='';</script>
   <script src="aegis-nav.js"></script>
 
   <div class="ae-page">
+    <main id="main-content">
     <!-- Hero -->
     <div class="cl-hero ae-reveal">
-      <div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent);letter-spacing:0.08em;margin-bottom:12px;">// RELEASE NOTES</div>
       <h1>Changelog</h1>
       <p>Version history and release notes for the Aegis Protocol platform.</p>
     </div>
@@ -122,7 +123,7 @@
         <div class="cl-version-header">
           <span class="cl-ver-tag">v3.8.0</span>
           <span class="cl-date">October 2026</span>
-          <span class="ae-badge ae-badge-green" style="font-size:0.65rem;">HISTORICAL</span>
+          <span class="ae-badge ae-badge-green" style="font-size:0.75rem;">HISTORICAL</span>
         </div>
         <div class="cl-title">Evidence-First Information Architecture &amp; Language Restraint</div>
 
@@ -286,6 +287,7 @@
       </div>
 
     </div>
+    </main>
 
     <footer class="ae-footer">
       <div>

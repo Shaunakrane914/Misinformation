@@ -51,29 +51,41 @@ def test_public_safe_urls_allowed(monkeypatch):
 
 @pytest.mark.security
 def test_html_xss_escaping_logic():
-    # Mirror the frontend escapeHtml logic implemented in aegis-nav.js
-    def escape_html(text: str) -> str:
-        if not text:
-            return ""
-        return (
-            str(text)
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
-            .replace("'", "&#039;")
-        )
+    """Exercise the real frontend window.escapeHtml implementation from frontend/aegis-nav.js."""
+    import json
+    import pathlib
+    import re
+    import shutil
+    import subprocess
+
+    nav_js = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "aegis-nav.js").read_text(encoding="utf-8")
+    match = re.search(r"window\.escapeHtml\s*=\s*function\([^)]*\)\s*\{[\s\S]*?\n  \};", nav_js)
+    assert match is not None, "window.escapeHtml definition missing from frontend/aegis-nav.js"
 
     payload = '<script>alert("XSS")</script>'
-    escaped = escape_html(payload)
-    assert "<script>" not in escaped
-    assert "&lt;script&gt;" in escaped
-    assert "&quot;XSS&quot;" in escaped
+    attr_payload = '"><img src=x onerror=alert(1)>\''
 
-    attr_payload = '"><img src=x onerror=alert(1)>'
-    escaped_attr = escape_html(attr_payload)
-    assert "<img" not in escaped_attr
-    assert "&gt;" in escaped_attr
+    node_bin = shutil.which("node")
+    assert node_bin is not None, "Node runtime required to execute real frontend escapeHtml contract"
+    runner = (
+        "const window = {};\n"
+        + match.group(0)
+        + "\nconsole.log(JSON.stringify({"
+        + f"a: window.escapeHtml({json.dumps(payload)}),"
+        + f"b: window.escapeHtml({json.dumps(attr_payload)}),"
+        + "c: window.escapeHtml(null)"
+        + "}));"
+    )
+    proc = subprocess.run([node_bin, "-e", runner], capture_output=True, text=True, timeout=10)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert "<script>" not in out["a"]
+    assert "&lt;script&gt;" in out["a"]
+    assert "&quot;XSS&quot;" in out["a"]
+    assert "<img" not in out["b"]
+    assert "&gt;" in out["b"]
+    assert "&#039;" in out["b"] or "&#39;" in out["b"]
+    assert out["c"] == ""
 
 
 @pytest.mark.security

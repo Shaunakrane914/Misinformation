@@ -187,7 +187,6 @@
       height: 8px;
       border-radius: 50%;
       background: var(--accent);
-      box-shadow: 0 0 8px var(--accent);
     }
     .timeline-time {
       font-family: var(--font-mono);
@@ -200,18 +199,17 @@
       margin-top: 2px;
     }
   </style>
+  <link rel="stylesheet" href="edition/navigation.css">
+  <link rel="stylesheet" href="edition/sections.css">
 </head>
 <body>
   <script>window.AEGIS_ACTIVE='submit';</script>
   <script src="aegis-nav.js"></script>
 
-  <div class="claim-hero">
+  <main id="main-content" class="claim-hero">
     
     <!-- Workspace Header -->
     <div style="margin-bottom:28px;" class="ae-reveal">
-      <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;margin-bottom:6px;text-transform:uppercase;">
-        // Investigation Workspace
-      </div>
       <h1 style="font-size:2.2rem;font-weight:800;letter-spacing:-0.03em;color:#fff;margin-bottom:8px;">
         Investigate a claim
       </h1>
@@ -250,7 +248,7 @@
           </button>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr));gap:14px;margin-top:20px;">
           <div>
             <label style="font-size:0.78rem;font-family:var(--font-mono);color:var(--text-dim);display:block;margin-bottom:6px;" for="sourceUrl">
               OPTIONAL URL
@@ -265,20 +263,19 @@
           </div>
         </div>
 
-        <!-- Investigation Settings -->
-        <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);font-size:0.82rem;color:var(--text-muted);">
-          <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">SETTINGS:</span>
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="setSearchRecent" checked style="accent-color:var(--accent);"> Search recent sources
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="setCheckContradict" checked style="accent-color:var(--accent);"> Check contradictions
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="setPreferPrimary" checked style="accent-color:var(--accent);"> Prefer primary records
-          </label>
+        <!-- Investigation Depth Profile (wired directly into backend payload) -->
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);font-size:0.82rem;color:var(--text-muted);">
+          <label for="researchProfile" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">RESEARCH DEPTH:</label>
+          <select id="researchProfile" style="background:rgba(4,7,13,0.85);border:1px solid var(--border);border-radius:8px;color:#fff;padding:8px 12px;font-size:0.84rem;min-height:40px;">
+            <option value="QUICK">Quick — Fast source check</option>
+            <option value="STANDARD" selected>Standard — Multi-channel verification</option>
+            <option value="DEEP">Deep — Extended primary-record search</option>
+          </select>
 
-          <div style="margin-left:auto;">
+          <div style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="cancelVerifyBtn" class="research-cancel-btn" style="display:none;" onclick="cancelActiveVerification()">
+              Cancel Investigation
+            </button>
             <button type="submit" id="verifyBtn" class="ae-btn ae-btn-primary" style="padding:10px 24px;font-size:0.9rem;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
               <span>Start Investigation</span>
@@ -300,7 +297,7 @@
     <div id="resultsWorkspace" style="display:none;">
 
       <!-- LEVEL 1: ORIENTATION / DECISION (Above the Fold) -->
-      <div class="ae-card ae-reveal" style="padding:28px 32px;margin-bottom:24px;border-left:4px solid var(--accent);" id="level1Card">
+      <div class="ae-card ae-reveal" style="padding:28px 32px;margin-bottom:24px;border:1px solid rgba(56,189,248,0.35);" id="level1Card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:16px;">
           <div>
             <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);letter-spacing:0.08em;margin-bottom:6px;text-transform:uppercase;">
@@ -329,9 +326,9 @@
           </div>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.06);font-family:var(--font-mono);font-size:0.74rem;color:var(--text-dim);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.06);font-family:var(--font-mono);font-size:0.8rem;color:var(--text-dim);">
           <span id="auditTimestamp">Audit: Just now</span>
-          <a href="#evidenceMatrixSection" class="ae-btn ae-btn-secondary" style="padding:6px 14px;font-size:0.74rem;">
+          <a href="#evidenceMatrixSection" class="ae-btn ae-btn-secondary" style="padding:6px 14px;font-size:0.8rem;">
             Inspect Evidence &darr;
           </a>
         </div>
@@ -341,7 +338,7 @@
       
       <!-- 1. Why Box -->
       <div class="aegis-why-box ae-reveal">
-        <h4>Why This Assessment Was Reached</h4>
+        <h2>Why This Assessment Was Reached</h2>
         <ul id="whyPointsList">
           <li>Checking empirical news archives and primary sources...</li>
         </ul>
@@ -350,9 +347,9 @@
       <!-- 2. Dual-Column Evidence Matrix -->
       <div id="evidenceMatrixSection" class="ae-reveal" style="margin-bottom:28px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-          <h3 style="font-size:1.05rem;font-weight:700;color:#fff;display:flex;align-items:center;gap:8px;">
+          <h2 style="font-size:1.05rem;font-weight:700;color:#fff;display:flex;align-items:center;gap:8px;">
             Evidence Matrix: Direct Support vs. Refutation
-          </h3>
+          </h2>
           <span id="sourceGroupCounts" style="font-family:var(--font-mono);font-size:0.75rem;color:var(--text-dim);">
             0 independent source groups
           </span>
@@ -385,7 +382,7 @@
 
       <!-- 3. What is Unknown Box -->
       <div class="aegis-unknown-box ae-reveal">
-        <h4>What Remains Unknown / Gaps in Evidence</h4>
+        <h2>What Remains Unknown / Gaps in Evidence</h2>
         <ul id="unknownPointsList">
           <li>Verifying completeness of secondary citations...</li>
         </ul>
@@ -403,12 +400,9 @@
       <div class="ae-card ae-reveal" style="padding:24px;margin-bottom:40px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;">
-              Level 3 · Evidence Explorer
-            </div>
-            <h4 style="font-size:0.98rem;color:#fff;margin-top:2px;">Source Verification &amp; Citations</h4>
+            <h2 style="font-size:1.02rem;color:#fff;margin-top:2px;">Source Verification &amp; Citations</h2>
           </div>
-          <span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text-dim);">Click any row to inspect technical details</span>
+          <span style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);">Click any row to inspect technical details</span>
         </div>
 
         <div id="submitForensicMount" style="margin-bottom:20px;"></div>
@@ -422,12 +416,9 @@
       <div id="unifiedReportSection" class="ae-reveal" style="margin-bottom:40px;display:none;">
         <div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;">
-              Aegis Protocol Standard v3.8.0
-            </div>
-            <h3 style="font-size:1.05rem;font-weight:700;color:#fff;margin-top:2px;">
+            <h2 style="font-size:1.08rem;font-weight:700;color:#fff;margin-top:2px;">
               Evidence Assessment &amp; Quality Profile
-            </h3>
+            </h2>
           </div>
           <span class="ae-badge ae-badge-cyan" style="font-size:0.7rem;font-family:var(--font-mono);">
             Unified Schema
@@ -438,7 +429,20 @@
 
     </div>
 
-  </div>
+  </main>
+
+  <footer class="ae-footer">
+    <div>
+      <div style="font-weight:700;color:#fff;font-size:0.95rem;margin-bottom:2px;">Aegis Protocol</div>
+      <div style="font-size:0.75rem;color:var(--text-dim);">Claim Verification Workspace &copy; 2026</div>
+    </div>
+    <div style="display:flex;gap:18px;font-size:0.8rem;">
+      <a href="index.html" style="color:var(--text-muted);text-decoration:none;">Home</a>
+      <a href="agents.html" style="color:var(--text-muted);text-decoration:none;">Agents</a>
+      <a href="dashboard.html" style="color:var(--text-muted);text-decoration:none;">Dashboard</a>
+      <a href="status.html" style="color:var(--text-muted);text-decoration:none;">Status</a>
+    </div>
+  </footer>
 
   <script>
     const claimInput = document.getElementById('claimText');
@@ -469,10 +473,7 @@
       if (initialQuery && claimInput) {
         claimInput.value = initialQuery;
         if (charCounter) charCounter.textContent = `${initialQuery.length} / 1000`;
-        setTimeout(() => {
-          const form = document.querySelector('form');
-          if (form) form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-        }, 250);
+          claimInput.focus({preventScroll:true});
       }
     });
 
@@ -517,37 +518,67 @@
       document.getElementById('stageLabel').innerText = label;
     }
 
+    let activeVerifyController = null;
+    function cancelActiveVerification() {
+      if (activeVerifyController) {
+        try { activeVerifyController.abort(); } catch (_) {}
+        activeVerifyController = null;
+      }
+      setStage('cancelled', 'Investigation cancelled by user. Server work may still finish.');
+    }
+
     async function handleClaimVerification(e) {
       e.preventDefault();
       const inputEl = document.getElementById('claimText') || document.getElementById('claimInput') || claimInput;
       const text = (inputEl && inputEl.value ? inputEl.value : '').trim();
       const url = (document.getElementById('sourceUrl') ? document.getElementById('sourceUrl').value : '').trim();
+      const sourceContext = (document.getElementById('sourceContext') ? document.getElementById('sourceContext').value : '').trim();
+      const researchProfile = (document.getElementById('researchProfile') ? document.getElementById('researchProfile').value : 'STANDARD');
       if (!text) return;
 
+      if (activeVerifyController) {
+        try { activeVerifyController.abort(); } catch (_) {}
+      }
+      activeVerifyController = new AbortController();
+      const userSignal = activeVerifyController.signal;
+
       const btn = document.getElementById('verifyBtn');
+      const cancelBtn = document.getElementById('cancelVerifyBtn');
       const stageBox = document.getElementById('evalStageBox');
       const workspace = document.getElementById('resultsWorkspace');
 
       btn.disabled = true;
       btn.innerHTML = `<span class="aegis-orientation-dot"></span> Verifying...`;
+      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
       stageBox.style.display = 'block';
       workspace.style.display = 'none';
 
       setStage('request', 'Waiting for the research service. Source checks are not yet verified.');
+
+      const payload = {
+        claim_text: text,
+        source_url: url || undefined,
+        source_context: sourceContext || undefined,
+        research_profile: researchProfile
+      };
 
       try {
         let reportData = null;
 
         // 1. Primary: Synchronous Multi-Agent Fact-Check (/api/claims/verify)
         for (let attempt = 1; attempt <= 2; attempt++) {
+          if (userSignal.aborted) break;
           try {
             const verifyUrl = window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/verify') : '/api/claims/verify';
             console.info(`[Aegis Claim] Dispatching to verification pipeline (attempt ${attempt}):`, verifyUrl);
+            const combinedSignal = (typeof AbortSignal !== 'undefined' && AbortSignal.any)
+              ? AbortSignal.any([userSignal, AbortSignal.timeout(45000)])
+              : userSignal;
             const res = await fetch(verifyUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ claim_text: text, source_url: url || undefined }),
-              signal: AbortSignal.timeout(45000)
+              body: JSON.stringify(payload),
+              signal: combinedSignal
             });
             if (res.ok) {
               const data = await res.json();
@@ -560,33 +591,39 @@
               console.warn('[Aegis Claim] /api/claims/verify responded with HTTP', res.status);
             }
           } catch (verifyErr) {
+            if (userSignal.aborted) break;
             console.warn(`[Aegis Claim] Direct verify pipeline notice (attempt ${attempt}):`, verifyErr.message);
             if (attempt === 1) await new Promise(r => setTimeout(r, 2000));
           }
         }
 
         // 2. Secondary fallback: Async Submission & Polling (/api/claims/submit)
-        if (!reportData || !reportData.verdict) {
+        if (!userSignal.aborted && (!reportData || !reportData.verdict)) {
           try {
             const submitEndpoints = [
               (window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/submit') : '/api/claims/submit'),
               (window.getAegisApiUrl ? window.getAegisApiUrl('/api/claims/') : '/api/claims/')
             ];
             for (const ep of submitEndpoints) {
+              if (userSignal.aborted) break;
               try {
                 const subRes = await fetch(ep, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ claim_text: text, source_url: url || undefined }),
-                  signal: AbortSignal.timeout(10000)
+                  body: JSON.stringify(payload),
+                  signal: (typeof AbortSignal !== 'undefined' && AbortSignal.any)
+                    ? AbortSignal.any([userSignal, AbortSignal.timeout(10000)])
+                    : userSignal
                 });
                 if (subRes.ok) {
                   const sub = await subRes.json();
                   if (sub.claim_id) {
                     for (let i = 0; i < 20; i++) {
+                      if (userSignal.aborted) break;
                       await new Promise(r => setTimeout(r, 1200));
+                      if (userSignal.aborted) break;
                       const pollUrl = window.getAegisApiUrl ? window.getAegisApiUrl(`/api/claims/${sub.claim_id}`) : `/api/claims/${sub.claim_id}`;
-                      const pollRes = await fetch(pollUrl, { signal: AbortSignal.timeout(6000) });
+                      const pollRes = await fetch(pollUrl, { signal: userSignal });
                       if (pollRes.ok) {
                         const pollData = await pollRes.json();
                         const isDone = pollData.status === 'completed' || pollData.status === 'failed' || Boolean(pollData.verdict);
@@ -604,8 +641,13 @@
               } catch (_) {}
             }
           } catch (asyncErr) {
-            console.warn('[Aegis Claim] Async polling notice:', asyncErr.message);
+            if (!userSignal.aborted) console.warn('[Aegis Claim] Async polling notice:', asyncErr.message);
           }
+        }
+
+        if (userSignal.aborted) {
+          renderErrorState(text, 'Investigation cancelled by user. Server work may still finish.');
+          return;
         }
 
         // 3. A disconnected backend cannot be replaced with model-generated
@@ -616,11 +658,14 @@
         }
 
         renderClaimWorkspace(text, reportData);
+        if(reportData._mode==='BACKEND_INVESTIGATION')window.openAegisReader?.(reportData,'claim',text);
 
       } catch (err) {
         console.error('[Aegis Claim] Error:', err);
         renderErrorState(text, err.message);
       } finally {
+        activeVerifyController = null;
+        if (cancelBtn) cancelBtn.style.display = 'none';
         stageBox.style.display = 'none';
         btn.disabled = false;
         btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Verify Claim</span>`;
@@ -649,7 +694,12 @@
 
     function renderClaimWorkspace(claimText, data) {
       const claimObj = (typeof data.claim === 'object' && data.claim !== null) ? data.claim : data;
-      let rawVerdict = String(data.verdict || claimObj.verdict || "UNVERIFIED").toUpperCase();
+      const urVerdict = data.unified_report && (
+        data.unified_report.investigation_status === 'ACQUISITION_FAILED'
+          ? 'INSUFFICIENT_EVIDENCE'
+          : (data.unified_report.verdict && (data.unified_report.verdict.verdict || data.unified_report.verdict.status))
+      );
+      let rawVerdict = String(urVerdict || data.verdict || claimObj.verdict || "UNVERIFIED").toUpperCase();
       const decisive = ['TRUE', 'SUPPORTED', 'FALSE', 'REFUTED', 'MISLEADING', 'MIXED', 'PARTIALLY_TRUE'];
       const evidenceGuardFailed = decisive.includes(rawVerdict) && !hasInspectableEvidence(data, claimObj);
       if (evidenceGuardFailed) rawVerdict = 'INSUFFICIENT_EVIDENCE';
@@ -828,7 +878,7 @@
           const safeUrl = safeEvidenceUrl(ev.url);
           return `
             <div class="aegis-evidence-row" id="${rowId}">
-              <div class="aegis-evidence-summary" onclick="toggleEvidenceRow('${rowId}')">
+              <button type="button" class="aegis-evidence-summary" aria-expanded="false" onclick="toggleEvidenceRow('${rowId}')">
                 <div class="aegis-ev-title">
                   <strong>${esc(ev.source_name)}</strong>
                   <span style="color:var(--text-dim);font-weight:400;margin-left:8px;">${esc((ev.text || '').slice(0, 70))}...</span>
@@ -837,7 +887,7 @@
                   <span class="aegis-ev-badge">${esc(ev.source_role || 'SECONDARY')}</span>
                   <span style="font-size:0.75rem;color:var(--accent);">&#9662; Inspect</span>
                 </div>
-              </div>
+              </button>
               <div class="aegis-evidence-drawer">
                 <div style="font-size:0.86rem;color:#cbd5e1;line-height:1.6;margin-bottom:12px;">
                   <strong>Relevant Excerpt:</strong> &ldquo;${esc(ev.text)}&rdquo;
@@ -884,10 +934,12 @@
     function toggleEvidenceRow(rowId) {
       const row = document.getElementById(rowId);
       if (row) {
-        row.classList.toggle('expanded');
+        const expanded = row.classList.toggle('expanded');
+        const btn = row.querySelector('.aegis-evidence-summary');
+        if (btn) btn.setAttribute('aria-expanded', String(expanded));
         const arrow = row.querySelector('.aegis-ev-meta span:last-child');
         if (arrow) {
-          arrow.innerHTML = row.classList.contains('expanded') ? '&#9652; Collapse' : '&#9662; Inspect';
+          arrow.innerHTML = expanded ? '&#9652; Collapse' : '&#9662; Inspect';
         }
       }
     }

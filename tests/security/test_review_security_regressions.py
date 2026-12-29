@@ -51,7 +51,9 @@ def test_original_github_document_is_not_automatically_a_known_fact():
                         title="False corporate claim", snippet="Tesla is bankrupt.",
                         independence_group="repo", source_name="Unverified repository")
     SourceQualityEngine().classify_and_score(item, "Tesla")
-    assert item.primary_source and not item.official_source
+    # Wave 4 hardening: arbitrary user GitHub repositories are community/unverified, not primary/official.
+    assert not item.primary_source and not item.official_source
+    assert item.source_role == "COMMUNITY"
     assert synthesize_grounded_findings("Tesla", "general", [item], []) == []
 
 

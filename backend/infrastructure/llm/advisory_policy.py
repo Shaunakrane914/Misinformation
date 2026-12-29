@@ -23,6 +23,8 @@ PURPOSES = {
     "entity_resolution",
     "entity_discovery",
     "hybrid_resolution",
+    "claim_synthesis",
+    "claim_stance_nli",
 }
 _run = ContextVar("aegis_advisory_run", default=None)
 _investigation = ContextVar("aegis_advisory_investigation", default=None)
@@ -127,7 +129,7 @@ def require_advisory(purpose):
 
 
 @contextmanager
-def reserve_request(purpose, provider_name="gemini"):
+def reserve_request(purpose, provider_name="gemini", failover_attempt=False):
     state = require_advisory(purpose)
     limit = daily_request_limit()
     if state.get("expires_at") is not None and time.time() >= state["expires_at"]:
@@ -154,11 +156,11 @@ def reserve_request(purpose, provider_name="gemini"):
 
         if calls >= limit:
             raise AdvisoryPolicyError("Hard request budget blocks this call")
-        if used:
+        if used and not failover_attempt:
             raise AdvisoryPolicyError("Investigation request budget blocks this call")
 
         connection.execute("UPDATE runs SET calls=calls+1 WHERE id=?", (state["id"],))
-        connection.execute("INSERT INTO investigations VALUES (?,?)", (state["id"], _investigation.get()))
+        connection.execute("INSERT OR IGNORE INTO investigations VALUES (?,?)", (state["id"], _investigation.get()))
         connection.execute("UPDATE provider SET busy=? WHERE id=1", (reservation,))
         connection.commit()
     except Exception:

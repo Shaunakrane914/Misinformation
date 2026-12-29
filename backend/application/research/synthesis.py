@@ -190,14 +190,16 @@ class PassageAnalysisStage:
         read.investigated = unique_captures(read.investigated, read.telemetry["duplicate_captures"])
         from backend.services.research.body_context import reconcile_captured_context
         from backend.services.research.relevance_gate import relevance_gate
+        _trend_wh = request.extra_params.get("trending_window_hours")
+        _strict_temporal = request.domain == "trending" and (_trend_wh is None or float(_trend_wh) > 0.0)
         for item in read.investigated:
             if request.domain == "trending":
-                item.metadata["temporal_required"] = True
+                item.metadata["temporal_required"] = _strict_temporal
             reconcile_captured_context(item)
             if request.domain == "trending":
                 # Recheck the acquired page, not its provisional snippet.
                 result = relevance_gate.evaluate_item(item, request.target, domain="trending", intent=request.intent,
-                    window_hours=request.extra_params.get("trending_window_hours"))
+                    window_hours=_trend_wh)
                 item.metadata["temporal_eligible"] = result.is_accepted
                 item.metadata["post_read_qualification_reason"] = result.rejection_reason
         read.investigated = passage_extractor.extract_passages(

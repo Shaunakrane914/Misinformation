@@ -24,17 +24,24 @@ extraction limits and downloadable reports.
 
 ## Engineering
 
-- **Backend:** Python 3.11+, FastAPI, Pydantic and a modular research pipeline.
+- **Backend:** Python 3.11+, FastAPI (`ORJSONResponse`), Pydantic v2 structured outputs, bounded tool calling, and a modular research pipeline.
 - **Frontend:** HTML, CSS and JavaScript with responsive specialist workspaces.
 - **Acquisition:** shared platform adapters, publisher feeds, observed-link traversal
   and structured document extraction, including speech and financial-document paths.
+- **Retrieval & Vector Store:** BM25, `all-MiniLM-L6-v2` dense embeddings, Hybrid RRF,
+  and `PgVectorPassageStore` supporting PostgreSQL `pgvector` HNSW cosine indexing with exact SQLite/memory parity fallback.
 - **Evidence:** source identifiers, content hashes, exact passage offsets and separate
   roles for primary records, reporting, community leads and reference background.
-- **Reliability:** request deadlines, HTTP admission limits, bounded response sizes,
-  URL/DNS validation and explicit unavailable/insufficient-evidence states.
-- **Storage:** SQLite-backed local records with optional configured Supabase services.
-- **Evaluation:** offline regression/security tests, frozen retrieval fixtures and
-  separate classical ML and reranking experiments.
+- **Reliability:** crash-safe SQLite-backed durable job leasing (`recover_stale_jobs()`),
+  request deadlines, HTTP admission limits, bounded caches, URL/DNS validation, and
+  explicit unavailable/insufficient-evidence states.
+- **Observability & Deployment:** Prometheus OpenMetrics histograms (`/metrics`),
+  embedding drift PSI detector (`/api/system/drift`), opt-in JSON logging with
+  `X-Request-ID` correlation + OpenTelemetry spans, and stateless K8s HPA backed by a
+  PostgreSQL/pgvector `StatefulSet` (`deploy/k8s/`).
+- **Evaluation:** offline regression/security tests, frozen v1 (104-scenario) & v2
+  (54-entity zero-overlap multi-chunk) retrieval benchmarks, 100-claim E2E grounded RAG
+  ablation, post-hoc calibrated WELFake baseline, and concurrent async HTTP load benchmarks.
 
 The implementation lives in [backend](backend/), [frontend](frontend/) and
 [tests](tests/). See [architecture and tradeoffs](docs/ARCHITECTURE.md) for the

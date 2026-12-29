@@ -25,6 +25,30 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function safeUrl(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!/^https?:\/\//i.test(trimmed)) return '';
+    try {
+      const parsed = new URL(trimmed);
+      return ['http:', 'https:'].includes(parsed.protocol) && parsed.hostname &&
+        !parsed.username && !parsed.password ? parsed.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function currencySymbol(options = {}) {
+    const code = String(options.currency || '').toUpperCase().trim();
+    const ticker = String(options.ticker || '').toUpperCase().trim();
+    if (code === 'INR' || ticker.endsWith('.NS') || ticker.endsWith('.BO')) return '₹';
+    if (code === 'EUR') return '€';
+    if (code === 'GBP') return '£';
+    if (code === 'JPY' || code === 'CNY') return '¥';
+    if (code === 'HKD') return 'HK$';
+    return '$';
+  }
+
   const AegisGraphs = {
     /**
      * 1. Interactive Volatility Trajectory Chart with Anomaly Bands & Event Markers
@@ -104,6 +128,7 @@
       }
 
       const chartId = 'ae_chart_' + Math.random().toString(36).slice(2, 8);
+      const sym = currencySymbol(options);
 
       const svgHtml = `
         <div class="ae-graph-wrapper" style="position:relative;background:rgba(8,12,18,0.7);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:16px 20px;">
@@ -113,7 +138,7 @@
               <span style="font-size:0.68rem;padding:2px 6px;border-radius:4px;background:rgba(0,229,255,0.12);color:var(--accent);border:1px solid rgba(0,229,255,0.25);">OBSERVED QUORUM</span>
             </div>
             <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">
-              Base: <strong style="color:#fff;">$${vals[0].toFixed(2)}</strong> &rarr; Current: <strong style="color:var(--emerald);">$${vals[vals.length - 1].toFixed(2)}</strong>
+              Base: <strong style="color:#fff;">${sym}${vals[0].toFixed(2)}</strong> &rarr; Current: <strong style="color:var(--emerald);">${sym}${vals[vals.length - 1].toFixed(2)}</strong>
             </div>
           </div>
 
@@ -133,8 +158,8 @@
             ` : ''}
 
             <!-- Axis Labels -->
-            <text x="${padding.left - 6}" y="${padding.top + 10}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">$${maxVal.toFixed(2)}</text>
-            <text x="${padding.left - 6}" y="${height - padding.bottom}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">$${minVal.toFixed(2)}</text>
+            <text x="${padding.left - 6}" y="${padding.top + 10}" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="end">${sym}${maxVal.toFixed(2)}</text>
+            <text x="${padding.left - 6}" y="${height - padding.bottom}" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="end">${sym}${minVal.toFixed(2)}</text>
 
             <!-- Area & Curve -->
             <path d="${areaD}" fill="url(#curveGrad_${chartId})"/>
@@ -148,7 +173,7 @@
                   <circle cx="${c.x}" cy="${c.y}" r="7" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="2,2"/>
                   <text x="${c.x}" y="${c.y - 12}" fill="#fbbf24" font-size="9" font-family="monospace" font-weight="700" text-anchor="middle">★ ${esc(c.event)}</text>
                 ` : ''}
-                <text x="${c.x}" y="${height - padding.bottom + 16}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="middle">${esc(c.time)}</text>
+                <text x="${c.x}" y="${height - padding.bottom + 16}" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="middle">${esc(c.time)}</text>
               </g>
             `).join('')}
           </svg>
@@ -259,7 +284,7 @@
               const lx = center + Math.cos(a) * (radius + 20);
               const ly = center + Math.sin(a) * (radius + 20);
               const labelText = ax.val !== null ? esc(ax.label) : `${esc(ax.label)} (n/a)`;
-              const labelColor = ax.val !== null ? '#94a3b8' : '#475569';
+              const labelColor = ax.val !== null ? '#94a3b8' : '#879ab2';
               return `
                 <line x1="${center}" y1="${center}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
                 <text x="${lx}" y="${ly + 4}" fill="${labelColor}" font-size="9" font-family="monospace" text-anchor="middle">${labelText}</text>
@@ -278,7 +303,7 @@
             Mean Epistemic Score: <strong style="color:#c4b5fd;">${meanScore}%</strong>
           </div>
           <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text-dim);margin-top:10px;border-top:1px solid rgba(255,255,255,0.06);padding-top:8px;">
-            NOTE: Low observed scores reflect absence of detected attack patterns in monitored sources only; this is not proof of personal safety or absence of offline risk.
+            NOTE: Dimensions summarize retrieved corpus heuristics only; inspect individual passages and source independence before relying on a score.
           </div>
         </div>
       `;
@@ -346,7 +371,7 @@
             }).join('')}
           </div>
           <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text-dim);margin-top:10px;border-top:1px solid rgba(255,255,255,0.06);padding-top:8px;">
-            NOTE: Low observed scores reflect absence of detected attack patterns in monitored sources only; this is not proof of personal safety or absence of offline risk.
+            NOTE: Funnel counts reflect this run's acquisition budget and provider responses, not total global coverage.
           </div>
         </div>
       `;
@@ -399,7 +424,7 @@
             <span style="color:#f59e0b;">● Social: ${social}%</span>
           </div>
           <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text-dim);margin-top:10px;border-top:1px solid rgba(255,255,255,0.06);padding-top:8px;">
-            NOTE: Low observed scores reflect absence of detected attack patterns in monitored sources only; this is not proof of personal safety or absence of offline risk.
+            NOTE: Channel mix reflects retrieved host categories in this sample; channel diversity does not establish independent corroboration.
           </div>
         </div>
       `;
@@ -422,15 +447,15 @@
       }
 
       const masterHtml = items.map((it, idx) => `
-        <div class="ae-deck-item ${idx === 0 ? 'active' : ''}" data-deck-idx="${idx}">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <button type="button" class="ae-deck-item ${idx === 0 ? 'active' : ''}" data-deck-idx="${idx}" aria-pressed="${idx === 0 ? 'true' : 'false'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;width:100%;">
             <span style="font-family:var(--font-mono);font-size:0.68rem;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:${it.badgeColor || '#00e5ff'};border:1px solid ${it.badgeColor || '#00e5ff'}33;font-weight:700;">
               ${esc(it.badge)}
             </span>
             <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-dim);">${esc(it.timestamp)}</span>
           </div>
           <div style="font-size:0.82rem;font-weight:600;color:var(--text);line-height:1.4;">${esc(it.title)}</div>
-        </div>
+        </button>
       `).join('');
 
       container.innerHTML = `
@@ -445,16 +470,23 @@
         </div>
       `;
 
-      const detailView = container.querySelector('#ae-deck-detail-view');
+      const detailView = typeof container.querySelector === 'function' ? container.querySelector('#ae-deck-detail-view') : null;
       const itemElements = container.querySelectorAll('.ae-deck-item');
 
       function selectItem(idx) {
-        itemElements.forEach(el => el.classList.remove('active'));
-        const activeEl = container.querySelector(`.ae-deck-item[data-deck-idx="${idx}"]`);
-        if (activeEl) activeEl.classList.add('active');
+        itemElements.forEach(el => {
+          el.classList.remove('active');
+          if (typeof el.setAttribute === 'function') el.setAttribute('aria-pressed', 'false');
+        });
+        const activeEl = typeof container.querySelector === 'function' ? container.querySelector(`.ae-deck-item[data-deck-idx="${idx}"]`) : null;
+        if (activeEl) {
+          activeEl.classList.add('active');
+          if (typeof activeEl.setAttribute === 'function') activeEl.setAttribute('aria-pressed', 'true');
+        }
 
         const it = items[idx];
         if (!it || !detailView) return;
+        const linkHref = safeUrl(it.url);
 
         detailView.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.08);padding-bottom:10px;">
@@ -468,7 +500,7 @@
             ${esc(it.title)}
           </h3>
 
-          <div style="background:rgba(0,0,0,0.3);border-left:3px solid ${it.badgeColor || '#00e5ff'};padding:12px 14px;border-radius:4px;margin-bottom:16px;">
+          <div style="background:rgba(15,23,42,0.55);border:1px solid ${it.badgeColor || '#38bdf8'};padding:12px 14px;border-radius:8px;margin-bottom:16px;">
             <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-dim);margin-bottom:4px;">DISCLOSURE STATEMENT / PASSAGE EXCERPT:</div>
             <p style="font-size:0.86rem;color:var(--text);line-height:1.6;margin:0;">
               ${esc(it.text || it.statement)}
@@ -489,9 +521,9 @@
               <span style="color:var(--text-dim);">PUBLISHER: </span>
               <strong style="color:#fff;">${esc(it.publisher)}</strong>
             </div>
-            ${it.url ? `
+            ${linkHref ? `
               <div style="margin-left:auto;">
-                <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:4px;">
+                <a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:4px;">
                   <span>Inspect Primary Source</span> &rarr;
                 </a>
               </div>

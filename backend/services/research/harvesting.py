@@ -31,14 +31,38 @@ from backend.services.research.source_identity import source_url_key
 _ASSET = re.compile(r"\.(?:svg|png|jpe?g|gif|webp|ico|css|js|woff2?|mp[34]|zip|exe)$", re.I)
 _PRIVATE_PATH = re.compile(r"(?:^|/)(?:login|signin|sign-in|logout|checkout|cart|privacy|terms)(?:/|$)", re.I)
 _OBJECTIVES = {
-    "financial": ("quarterly earnings", "investor disclosure", "financial statements",
-                  "company guidance", "financial analysis", "regulatory filing"),
-    "brand": ("counterfeit enforcement", "impersonation phishing", "consumer complaints",
-              "fraud warning", "unauthorized sellers", "complaints response"),
-    "personal": ("interview", "impersonation allegation", "identity deepfake",
-                 "interview transcript", "official statement", "false quotation"),
-    "trending": ("recent developments", "research update", "industry announcement",
-                 "institution announcement", "latest news", "project deployment"),
+    "financial": (
+        "quarterly earnings results guidance",
+        "CEO leadership strategy interview",
+        "product launch partnership expansion",
+        "SEC filing revenue margin debt",
+        "lawsuit regulation antitrust risk",
+        "analyst outlook stock catalyst",
+    ),
+    "brand": (
+        "company strategy product launch",
+        "customer reviews complaints service",
+        "product recall safety notice",
+        "counterfeit scam impersonation",
+        "lawsuit regulatory fine",
+        "CEO leadership brand reputation",
+    ),
+    "personal": (
+        "interview",
+        "impersonation allegation",
+        "identity career strategy",
+        "interview transcript biography",
+        "official statement company",
+        "false quotation",
+    ),
+    "trending": (
+        "latest news announcements",
+        "recent developments past months",
+        "major events timeline 2026",
+        "industry impact public reaction",
+        "interviews statements",
+        "milestones updates",
+    ),
 }
 
 # Routing hints only. A match can prioritize a read, never qualify a body,
@@ -117,11 +141,16 @@ def diversified_queries(target, domain="general", intent="", aliases=(), referen
         angles = tuple(angle for angle, _ in task_angles)
     specs = []
     reference = reference_time or datetime.now(timezone.utc)
-    # Search hints improve provider recall only. The requested time boundary is
-    # checked against captured publication declarations after acquisition.
-    window_hours = window_hours if isinstance(window_hours, (int, float)) and 1 <= window_hours <= 168 else 48.0
-    recent_hint = (" when:" + str(max(1, math.ceil(window_hours / 24))) + "d after:" + (reference - timedelta(hours=window_hours)).date().isoformat()
-                   + " before:" + (reference + timedelta(days=1)).date().isoformat())
+    # Search hints improve provider recall only. When unbounded (window_hours <= 0),
+    # omit restrictive date-operator suffixes so search engines return the newest
+    # available coverage instead of starving non-breaking topics to zero results.
+    unbounded_trending = isinstance(window_hours, (int, float)) and float(window_hours) <= 0.0
+    if unbounded_trending:
+        recent_hint = ""
+    else:
+        bounded_hours = window_hours if isinstance(window_hours, (int, float)) and 1 <= window_hours <= 8760 else 48.0
+        recent_hint = (" when:" + str(max(1, math.ceil(bounded_hours / 24))) + "d after:" + (reference - timedelta(hours=bounded_hours)).date().isoformat()
+                       + " before:" + (reference + timedelta(days=1)).date().isoformat())
     for index, angle in enumerate(angles):
         subject = names[index % len(names)]
         if domain == 'personal' and len(subject.split()) >= 2 and '"' not in subject:
@@ -320,6 +349,32 @@ def acquisition_reason(item, target, domain="general", aliases=()):
     return "SUBJECT_NOT_OBSERVED_IN_LEAD"
 
 
+_CORE_CHANNELS = frozenset({"web", "news", "rss"})
+_LOCAL_SOCIAL_CHANNELS = frozenset({"reddit", "twitter", "youtube"})
+
+
+def select_optional_queries(query_plan, *, registered=None, local_social: bool = False):
+    """Preserve authoritative optional slots while adding local social channels."""
+    candidates = [
+        row for row in (query_plan or [])
+        if row.get("channel") not in _CORE_CHANNELS
+        and (registered is None or row.get("channel") in registered)
+    ]
+    if not local_social:
+        return candidates[:2]
+    authoritative = [row for row in candidates if row.get("channel") not in _LOCAL_SOCIAL_CHANNELS][:2]
+    social = []
+    seen_social = set()
+    for row in candidates:
+        ch = row.get("channel")
+        if ch in _LOCAL_SOCIAL_CHANNELS and ch not in seen_social:
+            seen_social.add(ch)
+            social.append(row)
+        if len(social) >= 3:
+            break
+    return authoritative + social
+
+
 def raw_source_type(item):
     """An extraction category, not a claim-support or independence judgment."""
     if not item.metadata.get("read_success") or not item.acquired_id:
@@ -364,6 +419,7 @@ class _BudgetedService:
     """
     def __init__(self, service, profile, deadline):
         self.service, self.profile, self.deadline = service, profile, deadline
+        self.max_body_chars = profile.max_body_chars
         self.lock = threading.Lock()
         self.closed = False
         self.operations = 0
@@ -395,8 +451,9 @@ class _BudgetedService:
         with acquisition_deadline(min(self.deadline, time.monotonic() + timeout)):
             return self.service.retrieve_many(channel_queries, **kwargs)
 
-    def read(self, url, max_chars=12_000):
+    def read(self, url, max_chars=None):
         self._reserve(1)
+        effective_max = self.max_body_chars if max_chars is None else min(self.max_body_chars, max_chars)
         host = _host(url)
         with self.lock:
             if self.host_reads[host] >= self.profile.max_host_reads:
@@ -420,7 +477,7 @@ class _BudgetedService:
                 self.last_host_start[host] = time.monotonic()
                 self.actual_read_starts += 1
             with acquisition_deadline(self.deadline):
-                return self.service.read(url, max_chars=min(20_000, max_chars))
+                return self.service.read(url, max_chars=effective_max)
         finally:
             guard.release()
 
@@ -477,15 +534,23 @@ class HarvestingEngine:
             generated = provided_core + generated
             # Only explicitly planned, already registered source categories.
             # Native capability/access assessment still authorizes each action.
-            extra_queries = [row for row in query_plan if row.get("channel") in registered
-                             and row.get("channel") not in core_channels][:2]
+            local_social = os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}
+            extra_queries = select_optional_queries(query_plan, registered=registered, local_social=local_social)
+        else:
+            local_social = False
         if extra_queries:
             generated = generated[:max(0, profile.max_queries - len(extra_queries))] + extra_queries
         from backend.services.research.source_diversity import diversify_search_plan
         # Registered optional actions remain in their original reserved slots.
+        # In local zero-auth mode, schedule optional queries in wave 1 so
+        # news/web cannot starve lightweight social/authoritative slots via caps.
         core_limit = max(0, profile.max_queries - len(extra_queries))
-        generated = diversify_search_plan([row for row in generated if row not in extra_queries],
-                                         target, domain, core_limit, context=routing_context) + extra_queries
+        core_diverse = diversify_search_plan([row for row in generated if row not in extra_queries],
+                                             target, domain, core_limit, context=routing_context)
+        if local_social:
+            generated = extra_queries + core_diverse
+        else:
+            generated = core_diverse + extra_queries
         queries, seen_queries = [], set()
         for row in generated:
             channel, text = row.get("channel", "web"), str(row.get("query_text", "")).strip()
@@ -568,16 +633,26 @@ class HarvestingEngine:
                 item.metadata["observed_discovery_url"] = original_url
                 item.metadata["discovery_url"] = original_url
                 item.metadata["publisher_url_basis"] = "DECODED_OBSERVED_BING_REDIRECT"
+            if params.get("publisher_articles_only"):
+                hostname = _host(item.canonical_url)
+                if any(hostname == suffix or hostname.endswith("." + suffix)
+                       for suffix in ("reddit.com", "redd.it", "x.com", "twitter.com")):
+                    discarded["SOCIAL_SOURCE_OUT_OF_SCOPE"] += 1
+                    return
             key = source_url_key(item.canonical_url)
             if item.metadata.get('read_success'):
                 from backend.services.research.source_registry import source_registry
                 source_registry.observe(item.canonical_url, body_acquired=raw_source_type(item) in {'ARTICLE_BODY', 'OFFICIAL_DOCUMENT'})
             if domain == "trending":
                 from backend.services.research.temporal_guard import temporal_guard
-                temporal = temporal_guard.evaluate(item, reference_time=reference_time,
-                    window_hours=params.get("trending_window_hours", 48.0))
-                item.metadata["harvest_temporal_priority"] = (0 if temporal.is_eligible else
-                    1 if temporal.status == "MISSING_TIMESTAMP" else 3 if temporal.status == "FUTURE_DATED" else 2)
+                wh = params.get("trending_window_hours", 48.0)
+                temporal = temporal_guard.evaluate(item, reference_time=reference_time, window_hours=wh)
+                item.metadata["harvest_temporal_priority"] = (
+                    0 if temporal.is_eligible and temporal.status != "UNDATED"
+                    else 1 if temporal.status in {"MISSING_TIMESTAMP", "UNDATED"}
+                    else 3 if temporal.status == "FUTURE_DATED"
+                    else 2
+                )
                 item.metadata["discovery_temporal_observation"] = temporal.status
             if key in known:
                 discarded["DUPLICATE_URL"] += 1
@@ -738,6 +813,7 @@ class HarvestingEngine:
                            min(profile.max_reads, telemetry["attempted"] + max_additional_reads))
             while time.monotonic() < reading_deadline and telemetry["attempted"] < read_cutoff:
                 pending = [item for key, item in known.items() if key not in attempted
+                           and not item.metadata.get("is_social_index_lead")
                            and item.metadata.get("harvest_acquisition_eligible") and _source_body_admissible(item)]
                 # Concrete task-appropriate titles, then article-shaped paths;
                 # hostname is never treated as entity/independence evidence.

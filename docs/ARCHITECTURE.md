@@ -28,7 +28,7 @@ flowchart LR
 | Shared acquisition routing and adapters | `backend/infrastructure/acquisition/` |
 | Native operations and compatibility interfaces | `backend/services/agent_reach/` |
 | Settings and provider integration | `backend/core/`, `backend/infrastructure/llm/` |
-| Persistence and report contracts | `backend/database.py`, `backend/models/` |
+| Persistence and report contracts | `backend/db/database.py`, `backend/schemas/` |
 | Browser rendering | `frontend/unified-report-renderer.js`, `frontend/forensic-explorer.js` |
 
 ## Important decisions

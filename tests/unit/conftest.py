@@ -8,6 +8,13 @@ import pytest
 from unittest.mock import MagicMock
 
 @pytest.fixture(autouse=True)
+def isolate_local_zero_auth_social(monkeypatch):
+    """Keep unit tests deterministic regardless of local developer .env flags."""
+    monkeypatch.setenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false")
+    monkeypatch.setenv("AEGIS_LOCAL_HIGH_VOLUME", "false")
+
+
+@pytest.fixture(autouse=True)
 def expanded_adapter_fixture_environment(request, monkeypatch):
     """Positive adapter fixtures have explicit synthetic DNS/config, not live access.
 

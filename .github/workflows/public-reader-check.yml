@@ -1,41 +1,75 @@
-name: Aegis public reader checks
+name: Aegis release checks
 on:
   push:
     branches: [diagnostics/aegis-reader-20261230]
-  workflow_dispatch:
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  probes:
+  release:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
-      - name: Check public response contracts without credentials
+      - uses: actions/checkout@v4
+        with:
+          ref: d43693ba9f16dec8dba755734c8dd5b0a2bbeba3
+          persist-credentials: false
+      - name: Check public asset bundle
         run: |
+          set -eu
+          for f in frontend/edition/*.js; do node --input-type=module --check < "$f"; done
           python3 - <<'PY'
-          import json, time, urllib.request, urllib.error
-          api = 'https://misinformation-1ouh.onrender.com'
-          front = 'https://aegis-protocol-110.pages.dev'
-          def check(url, link=None):
-              started = time.monotonic()
-              payload = json.dumps({'url': link, 'max_chars': 50000}).encode() if link else None
+          from pathlib import Path
+          import re, subprocess
+          root = Path('frontend')
+          for item in root.rglob('*'):
+              assert not item.is_symlink() and not item.name.startswith('.env') and item.suffix not in {'.pem','.key'}
+              if item.suffix == '.html':
+                  for inline in re.findall(r'<script(?:\s+[^>]*)?>(.*?)</script>',item.read_text(), flags=re.S|re.I):
+                      if inline.strip() and not inline.lstrip().startswith(('[','{')):
+                          subprocess.run(['node','--input-type=module','--check'],input=inline,text=True,check=True)
+          print("Frontend smoke checks passed")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aegis-Cloudflare-Pages-d43693b
+          path: frontend/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
               try:
-                  request = urllib.request.Request(url, data=payload, headers={'Content-Type':'application/json'})
-                  with urllib.request.urlopen(request, timeout=85) as res:
-                      body = res.read(2000000)
-                      print(url, link, res.status, round(time.monotonic()-started,2))
-                      if link:
-                          doc = json.loads(body)
-                          txt = doc.get('content') or doc.get('markdown') or ''
-                          print('reader',doc.get('status'),doc.get('failure_kind'),doc.get('backend'),len(txt),doc.get('fallback_used'),
-                                'phrase match', 'AI research and deployment company' in txt or '2023' in txt)
-                          print('failure types', [row.get('failure_kind') for row in doc.get('provider_failures',[])])
-                          print('transport keys',list((doc.get('transport') or {}).keys()))
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=105) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
                       if url.startswith(front):
-                          print('URL handoff released', b'followSourceLabel' in body)
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
               except Exception as exc:
-                  print(url, type(exc).__name__,getattr(exc,'code',None))
-          check(front + '/edition/missions.js')
-          check(api + '/api/healthz')
-          for link in ('https://openai.com/about/', 'https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'):
-              check(api + '/api/agent-reach/read', link)
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          check(front+'/edition/missions.js')
+          check(api+'/api/healthz')
+          check(api+'/api/readyz')
+          doc=check(api+'/api/system/deployment-status')
+          print('status',doc.get('status'),doc.get('version'))
+          about='https://openai.com/about/'
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          for link in [about,isro]:
+              result=check(api+'/api/agent-reach/read',{'url':link,'max_chars':50000})
+              body=result.get('content') or result.get('markdown') or ''
+              print('reader',link,result.get('status'),result.get('failure_kind'),len(body), 'endpoint match',(result.get('transport') or {}).get('endpoint')==link)
+              print('attribution sentence', 'OpenAI is an AI research and deployment company.' in body, 'landing date', '2023' in body and 'August' in body)
+              if link==about:
+                  print('exact native response fields',result.get('fallback_used'), result.get('url')==link, (result.get('transport') or {}).get('redirect_chain')==[link])
+                  import re
+                  print('whole sentence present',any(' '.join(s.split()).removesuffix('.').casefold()=='openai is an ai research and deployment company' for s in re.split(r'(?<=[.!?])\s+|\n+',body)))
           PY

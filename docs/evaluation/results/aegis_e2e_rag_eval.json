@@ -1,0 +1,86 @@
+{
+  "experiment_id": "aegis_e2e_rag_eval_100_stratified",
+  "status": "COMPLETED_OFFLINE_DETERMINISTIC",
+  "taxonomy_category": "end_to_end_grounded_rag_ablation",
+  "git_commit": "aec435d08f85bea2fd2bc59ae9b03b34f6d96299",
+  "timestamp_utc": "2026-12-29T03:56:55.741355+00:00",
+  "benchmark": {
+    "total_claims": 100,
+    "strata": {
+      "supported": 20,
+      "refuted": 20,
+      "conflicting": 20,
+      "missing_source": 20,
+      "misleading_partial": 20
+    },
+    "disclosure": "Deterministic offline grounded-verification benchmark using real BM25 and all-MiniLM-L6-v2 Hybrid RRF passage retrieval over multi-paragraph documents; no live external web calls or live LLM API calls."
+  },
+  "systems": {
+    "ungrounded_baseline": {
+      "system": "ungrounded_baseline",
+      "claim_count": 100,
+      "verdict_accuracy": 0.31,
+      "verdict_macro_f1": 0.263,
+      "abstention_precision": 0.0,
+      "abstention_recall": 0.0,
+      "abstention_f1": 0.0,
+      "total_citations": 0,
+      "valid_substring_citations": 0,
+      "exact_substring_citation_validity_pct": 0.0,
+      "grounded_faithfulness_pct": 0.0,
+      "per_stratum_accuracy": {
+        "conflicting": 0.0,
+        "misleading_partial": 0.4,
+        "missing_source": 0.0,
+        "refuted": 0.15,
+        "supported": 1.0
+      }
+    },
+    "bm25_rag": {
+      "system": "bm25_rag",
+      "claim_count": 100,
+      "verdict_accuracy": 0.45,
+      "verdict_macro_f1": 0.3739,
+      "abstention_precision": 0.0,
+      "abstention_recall": 0.0,
+      "abstention_f1": 0.0,
+      "total_citations": 120,
+      "valid_substring_citations": 120,
+      "exact_substring_citation_validity_pct": 100.0,
+      "grounded_faithfulness_pct": 44.0,
+      "per_stratum_accuracy": {
+        "conflicting": 0.0,
+        "misleading_partial": 0.4,
+        "missing_source": 0.0,
+        "refuted": 0.85,
+        "supported": 1.0
+      }
+    },
+    "hybrid_rag_conflict_abstention": {
+      "system": "hybrid_rag_conflict_abstention",
+      "claim_count": 100,
+      "verdict_accuracy": 0.87,
+      "verdict_macro_f1": 0.8887,
+      "abstention_precision": 0.7547,
+      "abstention_recall": 1.0,
+      "abstention_f1": 0.8602,
+      "total_citations": 123,
+      "valid_substring_citations": 123,
+      "exact_substring_citation_validity_pct": 100.0,
+      "grounded_faithfulness_pct": 100.0,
+      "per_stratum_accuracy": {
+        "conflicting": 1.0,
+        "misleading_partial": 0.45,
+        "missing_source": 1.0,
+        "refuted": 0.9,
+        "supported": 1.0
+      }
+    }
+  },
+  "ablation_deltas": {
+    "bm25_vs_ungrounded_macro_f1": 0.1109,
+    "hybrid_abstention_vs_bm25_macro_f1": 0.5148,
+    "hybrid_abstention_vs_bm25_abstention_f1": 0.8602,
+    "hybrid_abstention_vs_ungrounded_faithfulness_pct": 100.0
+  }
+}

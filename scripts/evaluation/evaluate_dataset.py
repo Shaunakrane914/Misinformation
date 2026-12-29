@@ -168,8 +168,16 @@ def main():
               f"(95% Bootstrap CI: [{f1_ci[0]:.4f}, {f1_ci[1]:.4f}])")
         print(f"  * Macro-Precision: {test_metrics.get('macro_precision', 0.0):.4f}")
         print(f"  * Macro-Recall:    {test_metrics.get('macro_recall', 0.0):.4f}")
-        print(f"  * ECE:             {calib.get('ece', 0.0):.4f}")
-        print(f"  * Brier Score:     {calib.get('brier_score', 0.0):.4f}")
+        print(f"  * ECE (raw):       {calib.get('ece', 0.0):.4f}")
+        print(f"  * Brier (raw):     {calib.get('brier_score', 0.0):.4f}")
+        post_cal = res["results"]["test"].get("post_hoc_calibration", {}).get("methods", {})
+        for cal_name in ("temperature", "platt", "isotonic"):
+            if cal_name in post_cal:
+                cm = post_cal[cal_name]
+                print(
+                    f"  * Post-hoc {cal_name:11s}: ECE={cm['ece']:.4f} ({cm['ece_delta']:+.4f}), "
+                    f"Brier={cm['brier_score']:.4f} ({cm['brier_delta']:+.4f})"
+                )
         print(f"  * Test Samples:    {test_metrics.get('sample_count', 0):,}")
         print(f"  * Throughput:      {res['results']['test']['throughput_samples_per_sec']} samples/sec")
         git_short = res["git_commit"][:7]
@@ -228,27 +236,22 @@ def main():
         print(f"  * Status: {res.get('status')}")
         print(f"  * Reason: {res.get('reason')}")
 
-    elif args.mode == "aegis":
-        print("\n[RUNNING] Full Aegis Multi-Agent Pipeline Benchmark...")
-        res = harness.run_aegis_benchmark(
-            dataset_name=args.dataset,
-            sample_limit=args.sample_limit,
-            seed=args.seed,
-            allow_mock=args.allow_mock,
+    elif args.mode in ("aegis", "ablation"):
+        print(f"\n[RUNNING] Offline Stratified 100-Claim E2E Grounded RAG & Ablation Benchmark ({args.mode})...")
+        res = (
+            harness.run_aegis_benchmark(dataset_name=args.dataset, sample_limit=args.sample_limit, seed=args.seed)
+            if args.mode == "aegis"
+            else harness.run_ablation_study(dataset_name=args.dataset, sample_limit=args.sample_limit, seed=args.seed)
         )
         print(f"  * Status: {res.get('status')}")
-        print(f"  * Reason: {res.get('reason')}")
-
-    elif args.mode == "ablation":
-        print("\n[RUNNING] Component-Wise Ablation Study...")
-        res = harness.run_ablation_study(
-            dataset_name=args.dataset,
-            sample_limit=args.sample_limit,
-            seed=args.seed,
-            allow_mock=args.allow_mock,
-        )
-        print(f"  * Status: {res.get('status')}")
-        print(f"  * Reason: {res.get('reason')}")
+        for sys_name, sm in res.get("systems", {}).items():
+            print(
+                f"  * {sys_name:32s}: Macro-F1={sm['verdict_macro_f1']:.4f} | "
+                f"Abstain-F1={sm['abstention_f1']:.4f} (P={sm['abstention_precision']:.4f}, R={sm['abstention_recall']:.4f}) | "
+                f"CiteValid={sm['exact_substring_citation_validity_pct']:.1f}% | "
+                f"Faithful={sm['grounded_faithfulness_pct']:.1f}%"
+            )
+        print(f"  * Artifact: {os.path.join(args.output_dir, 'aegis_e2e_rag_eval.json')}")
 
     elif args.mode == "india_track":
         print("\n[RUNNING] India Multilingual Track Evaluation (Research Prototype Set)...")
@@ -288,12 +291,14 @@ def main():
         print(f"  * Tasks:      {', '.join(status.get('task_decomposition', []))}")
 
     elif args.mode == "all_offline":
-        print("\n[RUNNING] All Offline ML Benchmarks (Zero Network / Zero Mock)...")
-        print("1/2: Classical ML (TF-IDF + Logistic Regression on Deduplicated WELFake)...")
+        print("\n[RUNNING] All Offline ML & Grounded RAG Benchmarks (Zero Network / Zero Mock)...")
+        print("1/3: Classical ML + Post-Hoc Calibration (TF-IDF + Logistic Regression on Deduplicated WELFake)...")
         harness.run_classical_ml_benchmark(seed=args.seed)
-        print("2/2: Supervised Evidence Reranker (Trained on Train Pairs, Evaluated on Held-Out Queries)...")
+        print("2/3: Supervised Evidence Reranker (Trained on Train Pairs, Evaluated on Held-Out Queries)...")
         harness.run_reranker_benchmark(seed=args.seed)
-        print("\nOffline ML evaluation complete. Results written to docs/evaluation/results/.")
+        print("3/3: End-to-End 100-Claim Stratified Offline Grounded RAG Ablation...")
+        harness.run_aegis_benchmark(seed=args.seed)
+        print(f"\nOffline evaluation complete. Results written to {args.output_dir}.")
 
 
 if __name__ == "__main__":

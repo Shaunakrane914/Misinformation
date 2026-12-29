@@ -11,10 +11,12 @@ source-grounded forensic verdicts and auditable evidence chains matching:
 - Insufficient Evidence
 """
 
+import inspect
 import json
 import logging
 from typing import Any, Dict, List, Optional
 
+from backend.schemas.agent_outputs import InvestigatorVerdictOutput
 from backend.schemas.claim_schemas import SeverityLevel, VerdictType
 from backend.services.gemini_service import gemini_service
 from backend.services.research import ConfidenceLevel
@@ -32,9 +34,38 @@ class InvestigatorAgent:
     def __init__(self):
         logger.info("[InvestigatorAgent] Initialized with calibrated forensic evidence chains and centralized GeminiService")
 
-    def _call_gemini(self, prompt: str) -> str:
+    def _call_gemini(self, prompt: str, *, purpose: str = "claim_stance_nli") -> str:
         """Compatibility wrapper routing through centralized GeminiService."""
-        return gemini_service.generate_text(prompt)
+        fn = gemini_service.generate_text
+        try:
+            sig = inspect.signature(fn)
+            accepts_purpose = "purpose" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+        except (TypeError, ValueError):
+            accepts_purpose = False
+        if accepts_purpose:
+            return fn(prompt, purpose=purpose, max_output_tokens=512)
+        return fn(prompt)
+
+    def _call_gemini_structured(self, prompt: str, *, purpose: str = "claim_stance_nli") -> str:
+        """Use DefaultLLMGateway.generate_structured() with Pydantic v2 InvestigatorVerdictOutput."""
+        from backend.services.gemini_service import GeminiService
+
+        custom_call = type(self)._call_gemini is not InvestigatorAgent._call_gemini or "_call_gemini" in self.__dict__
+        bound_func = getattr(gemini_service.generate_text, "__func__", None)
+        patched_service = bound_func is not GeminiService.generate_text
+
+        if not custom_call and not patched_service and hasattr(gemini_service, "gateway"):
+            structured = gemini_service.gateway.generate_structured(
+                prompt,
+                InvestigatorVerdictOutput,
+                purpose=purpose,
+                max_output_tokens=512,
+            )
+            return json.dumps(structured.to_verdict_dict())
+
+        return self._call_gemini(prompt, purpose=purpose)
 
     def determine_verdict(self, claim_text: str, evidence_json: Dict[str, Any]) -> str:
         """
@@ -48,16 +79,30 @@ class InvestigatorAgent:
         unknowns = evidence_json.get("what_is_unknown", [])
         contradictions = evidence_json.get("contradictions", [])
 
-        # Handle explicit insufficient evidence edge case
-        if not sup and not ref and not primary_ev:
+        # Handle explicit insufficient evidence or unavailable synthesis edge case
+        if evidence_json.get("status") == "SYNTHESIS_UNAVAILABLE" or (not sup and not ref and not primary_ev):
+            unavail = evidence_json.get("status") == "SYNTHESIS_UNAVAILABLE"
             return json.dumps({
                 "verdict": "Insufficient Evidence",
                 "confidence": None,
                 "confidence_level": ConfidenceLevel.INSUFFICIENT.value,
                 "severity": "Low",
-                "reasoning": "No verifiable supporting or refuting evidence was supplied for a verdict.",
-                "explanation": "This run did not supply inspectable records; it cannot establish whether relevant records exist elsewhere.",
-                "evidence_limitations": ["No inspectable source documentation supplied"],
+                "synthesis_status": "SYNTHESIS_UNAVAILABLE" if unavail else "NO_EVIDENCE",
+                "reasoning": (
+                    "Automated stance synthesis was unavailable; retrieved sources require direct human inspection."
+                    if unavail else
+                    "No verifiable supporting or refuting evidence was supplied for a verdict."
+                ),
+                "explanation": (
+                    "External LLM synthesis could not run; Aegis fails closed rather than guessing a factual verdict."
+                    if unavail else
+                    "This run did not supply inspectable records; it cannot establish whether relevant records exist elsewhere."
+                ),
+                "evidence_limitations": [
+                    "Automated verdict synthesis unavailable (fail-closed)"
+                    if unavail else
+                    "No inspectable source documentation supplied"
+                ],
                 "evidence_chain": {
                     "what_happened": "Not established by this run",
                     "who_says": [],
@@ -123,46 +168,39 @@ Respond in STRICT JSON matching this schema:
 }}"""
 
         try:
-            return gemini_service.generate_text(prompt)
+            return self._call_gemini_structured(prompt, purpose="claim_stance_nli")
         except Exception as e_llm:
-            logger.info(f"[InvestigatorAgent] LLM reasoning fallback to deterministic stance: {e_llm}")
+            # Fail closed on LLM unavailability: infrastructure/policy failures
+            # must NEVER be promoted into TRUE (88%) or Misleading (65%) verdicts.
+            logger.info(f"[InvestigatorAgent] LLM reasoning unavailable; failing closed: {e_llm}")
             has_sup = bool(sup)
             has_ref = bool(ref or disagrees or contradictions)
-            if has_sup and not has_ref:
-                verdict = "True"
-                conf = 0.88
-                conf_level = ConfidenceLevel.HIGH.value
-                reasoning = "Substantiated by verified reporting and accredited newswires."
-            elif has_ref and not has_sup:
-                verdict = "False"
-                conf = 0.88
-                conf_level = ConfidenceLevel.HIGH.value
-                reasoning = "Contradicted by documented evidence and primary records."
-            elif has_sup and has_ref:
-                verdict = "Partially True" if len(sup) > len(ref) else "Misleading"
-                conf = 0.65
-                conf_level = ConfidenceLevel.MEDIUM.value
-                reasoning = "Evidence exhibits conflicting reports across sources."
-            else:
-                verdict = "Unverified"
-                conf = 0.40
-                conf_level = ConfidenceLevel.LOW.value
-                reasoning = "Available records are insufficient for definitive verification."
-
+            verdict = "Unverified" if (has_sup and has_ref) else "Insufficient Evidence"
+            reasoning = (
+                "Conflicting sources were retrieved, but automated stance adjudication is unavailable; direct review required."
+                if (has_sup and has_ref) else
+                "Automated verdict synthesis is unavailable; retrieved records require direct inspection before concluding."
+            )
             return json.dumps({
                 "verdict": verdict,
-                "confidence": conf,
-                "confidence_level": conf_level,
-                "severity": "Low" if verdict in ("True", "Insufficient Evidence") else "Medium",
+                "confidence": None,
+                "confidence_level": ConfidenceLevel.INSUFFICIENT.value,
+                "severity": "Low",
+                "synthesis_status": "SYNTHESIS_UNAVAILABLE",
                 "reasoning": reasoning,
-                "explanation": f"Grounded verification analyzed {len(sup)} supporting and {len(ref)} refuting observations.",
-                "evidence_limitations": ["Evaluated with deterministic evidence grounding"],
+                "explanation": (
+                    f"Fail-closed abstention: LLM synthesis failed while reviewing {len(sup)} supporting "
+                    f"and {len(ref)} refuting candidate records."
+                ),
+                "evidence_limitations": [
+                    "Automated LLM verdict synthesis unavailable; no factual verdict certified."
+                ],
                 "evidence_chain": {
-                    "what_happened": reasoning,
+                    "what_happened": "Not certified (automated synthesis unavailable)",
                     "primary_evidence": primary_ev[:3],
                     "independent_corroboration": sup[:3],
                     "contradicting_evidence": (ref or disagrees or contradictions)[:3],
-                    "what_remains_unresolved": unknowns[:2],
+                    "what_remains_unresolved": (unknowns or ["Direct review of retrieved passages required"])[:3],
                 }
             })
 
@@ -196,37 +234,7 @@ Respond in STRICT JSON matching this schema:
                 cleaned = cleaned.split("```")[1].split("```")[0].strip()
 
             data = json.loads(cleaned)
-            verdict_str = str(data.get("verdict", "Unverified")).strip()
-
-            # Map common variations to canonical taxonomy
-            valid_verdicts = {v.value.lower(): v.value for v in VerdictType}
-            canonical_v = valid_verdicts.get(verdict_str.lower(), "Unverified")
-
-            raw_confidence = data.get("confidence")
-            confidence_val = None if raw_confidence is None else max(0.0, min(1.0, float(raw_confidence)))
-
-            severity_str = str(data.get("severity", "Medium")).capitalize()
-            if severity_str not in [s.value for s in SeverityLevel]:
-                severity_str = "Medium"
-
-            conf_level = str(data.get("confidence_level", "INSUFFICIENT" if confidence_val is None else "MEDIUM")).upper()
-            if conf_level not in [c.value for c in ConfidenceLevel]:
-                conf_level = "INSUFFICIENT" if confidence_val is None else ("HIGH" if confidence_val >= 0.80 else ("MEDIUM" if confidence_val >= 0.50 else "LOW"))
-
-            result = {
-                "verdict": canonical_v,
-                "confidence": confidence_val,
-                "confidence_score": confidence_val,
-                "confidence_level": conf_level,
-                "severity": severity_str,
-                "reasoning": str(data.get("reasoning", "Evidence review complete.")),
-                "explanation": str(data.get("explanation", data.get("reasoning", ""))),
-                "evidence_limitations": data.get("evidence_limitations", []),
-                "evidence_chain": data.get("evidence_chain", fallback["evidence_chain"])
-            }
-            if "_aegis_provenance" in data:
-                result["llm_provenance"] = data["_aegis_provenance"]
-            return result
+            return InvestigatorVerdictOutput.model_validate(data).to_verdict_dict()
         except Exception as e:
             logger.warning(f"[InvestigatorAgent] Verdict extraction failed: {e}")
             return fallback

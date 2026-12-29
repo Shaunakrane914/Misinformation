@@ -109,9 +109,12 @@ class EvaluationHarness:
         assert dup_val_test == 0, "Duplicate titles found across val/test splits!"
 
         model.fit(train_texts, train_labels)
+        calibration_fit = model.fit_calibrators(val_texts, val_labels)
 
         val_eval = model.evaluate(val_texts, val_labels, split_name="validation")
         test_eval = model.evaluate(test_texts, test_labels, split_name="test")
+        post_hoc_calibration = model.evaluate_post_hoc_calibration(test_texts, test_labels)
+        test_eval["post_hoc_calibration"] = post_hoc_calibration
 
         commit_sha = get_git_commit_sha()
         config_hash = hashlib.sha256(
@@ -150,6 +153,10 @@ class EvaluationHarness:
             "results": {
                 "test": test_eval,
                 "validation": val_eval,
+                "post_hoc_calibration": {
+                    "fit_summary": calibration_fit,
+                    "test_comparison": post_hoc_calibration,
+                },
             },
             "environment": {
                 "python_version": os.sys.version.split()[0],
@@ -388,57 +395,40 @@ class EvaluationHarness:
 
     def run_aegis_benchmark(
         self,
-        dataset_name: str = "india_track",
-        sample_limit: int = 10,
+        dataset_name: str = "stratified_100",
+        sample_limit: int = 100,
         seed: int = 42,
         allow_mock: bool = False,
     ) -> Dict[str, Any]:
         """
-        Evaluates full multi-agent Aegis pipeline (Ingestion -> Research -> Contradiction -> Investigator).
+        Evaluates full offline grounded RAG verification pipeline on the reproducible
+        100-claim stratified benchmark (supported, refuted, conflicting, missing_source,
+        misleading_partial) comparing Ungrounded vs BM25 RAG vs Hybrid RAG + Abstention.
         """
-        has_key = any(k.startswith("AIzaSy") for k in gemini_service.api_keys)
-        if not allow_mock and not has_key:
-            return {
-                "status": "BLOCKED",
-                "reason": "No valid Google AI Studio key (AIzaSy...) configured for scientific Full Aegis benchmark",
-                "dataset": dataset_name,
-                "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            }
+        from backend.evaluation.e2e_rag_eval import run_offline_e2e_rag_evaluation
 
         commit_sha = get_git_commit_sha()
-        return {
-            "status": "NOT RUN",
-            "reason": "Live multi-agent execution requires active credentials for production pipeline evaluation",
-            "git_commit": commit_sha,
-            "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        }
+        output_file = os.path.join(self.output_dir, "aegis_e2e_rag_eval.json")
+        return run_offline_e2e_rag_evaluation(output_path=output_file, git_commit=commit_sha)
 
     def run_ablation_study(
         self,
-        dataset_name: str = "india_track",
-        sample_limit: int = 10,
+        dataset_name: str = "stratified_100",
+        sample_limit: int = 100,
         seed: int = 42,
         allow_mock: bool = False,
     ) -> Dict[str, Any]:
         """
-        Comparative ablation study measuring marginal contribution of pipeline stages.
+        Comparative ablation study measuring marginal contribution of BM25 retrieval
+        and Hybrid RRF + Conflict Abstention over an ungrounded baseline.
         """
-        has_key = any(k.startswith("AIzaSy") for k in gemini_service.api_keys)
-        if not allow_mock and not has_key:
-            return {
-                "status": "BLOCKED",
-                "reason": "No valid Google AI Studio key (AIzaSy...) configured for scientific Ablation study",
-                "dataset": dataset_name,
-                "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            }
+        from backend.evaluation.e2e_rag_eval import run_offline_e2e_rag_evaluation
 
         commit_sha = get_git_commit_sha()
-        return {
-            "status": "NOT RUN",
-            "reason": "Live multi-stage ablation requires active Google AI Studio credentials",
-            "git_commit": commit_sha,
-            "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        }
+        output_file = os.path.join(self.output_dir, "aegis_e2e_rag_eval.json")
+        report = run_offline_e2e_rag_evaluation(output_path=output_file, git_commit=commit_sha)
+        report["mode"] = "ablation"
+        return report
 
     def run_india_multilingual_track(
         self,

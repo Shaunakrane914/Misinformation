@@ -50,7 +50,7 @@ from backend.services.research.source_lineage import SourceLineageEngine
 from backend.services.research.replay_ledger import replay_ledger
 from backend.services.research.research_models import EvidenceItem, SourceRole, SourceTier
 from backend.services.report_builder import ReportBuilder
-from backend.services.research.source_attribution import check_description, split_source
+from backend.services.research.source_attribution import check_description, check_landing_date, split_source
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,20 @@ def verify_claim_sync(request: ClaimVerifyRequest):
         research_agent = get_research_agent()
         investigator_agent = None
         attribution = check_description(research_text, source_url)
-        if attribution:
+        event = check_landing_date(research_text, source_url)
+        if event:
+            matches = event["matches"]
+            evidence_json = {"supporting_evidence": [event] if matches else [],
+                             "refuting_evidence": [] if matches else [event],
+                             "status": "EVENT_DATE"}
+            investigation_res = {
+                "verdict": "TRUE" if matches else "FALSE",
+                "confidence": None, "severity": "Low",
+                "reasoning": (f"The mission record dates the landing to {event['observed']}. "
+                              f"The claim gives {event['requested']}. "
+                              f"Source selection: {event['source_selection']}."),
+            }
+        elif attribution:
             evidence_json = {"supporting_evidence": [attribution], "refuting_evidence": [],
                              "status": "SOURCE_ATTRIBUTION"}
             investigation_res = {
@@ -363,7 +376,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                 verification_status = "RETRIEVAL_FAILED"
                 explanation = "No readable evidence was retrieved. Try a direct public article URL. This is not a finding about the claim."
         else:
-            verification_status = "SOURCE_ATTRIBUTION" if attribution else "ASSESSED"
+            verification_status = "EVENT_DATE" if event else "SOURCE_ATTRIBUTION" if attribution else "ASSESSED"
             explanation = investigation_res.get("reasoning") or "No conclusive explanation was supplied."
 
         debunk_stmt = (f"Aegis Fact-Check: Evidence-linked assessment of '{norm_text[:60]}...' is {clean_verdict}. {explanation[:120]}"
@@ -525,7 +538,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             "debunk_statement": debunk_stmt,
             "action_package": ({"copy_debunk": debunk_stmt} if debunk_stmt else None),
             "execution_time_seconds": duration,
-            "agents_executed": (["ClaimIngestionAgent", "SourceReader"] if attribution else
+            "agents_executed": (["ClaimIngestionAgent", "SourceReader"] if attribution or event else
                                 ["ClaimIngestionAgent", "ResearchAgent"] +
                                 (["InvestigatorAgent"] if investigator_agent is not None else [])),
             "claim_id": canonical_claim_id,
@@ -578,7 +591,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             )
             _ur_dict = _unified.to_dict()
             _ur_dict["verification_status"] = verification_status
-            if verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE", "RETRIEVAL_FAILED", "UNRESOLVED", "SOURCE_ATTRIBUTION"}:
+            if verification_status in {"SERVICE_ERROR", "SYNTHESIS_UNAVAILABLE", "RETRIEVAL_FAILED", "UNRESOLVED", "SOURCE_ATTRIBUTION", "EVENT_DATE"}:
                 _ur_dict["summary"] = (explanation if verification_status == "SOURCE_ATTRIBUTION" else
                                        f"Claim is **{clean_verdict}**. {explanation}")
             if evidence_json.get("social_signals"):

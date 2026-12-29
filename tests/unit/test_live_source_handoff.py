@@ -72,3 +72,37 @@ def test_route_uses_the_same_capture(monkeypatch):
     assert data["supporting_evidence"][0]["text"] == QUOTE
     assert data["unified_report"]["evidence"]["independent"][0]["url"] == URL
     assert QUOTE in data["unified_report"]["summary"]
+
+
+@pytest.mark.parametrize("claimed,expected", [("2025", True), ("2024", False)])
+def test_date_is_from_event_not_publication(monkeypatch, claimed, expected):
+    from backend.services.research.source_attribution import check_landing_date
+    url = "https://www.isro.gov.in/Example.html"
+    content = ("Published 7 June 2026.\nThe Example-9 mission consisted of a rover and a lander. "
+               "The lander soft-landed on 4 March 2025 at the north pole on the Moon.")
+    read = Mock(return_value={"status": "success", "url": url, "content": content})
+    monkeypatch.setattr(agent_reach_service, "read", read)
+    claim = f"Did India's Example-9 land on the Moon on 4 March {claimed}? Show me the original ISRO source."
+    answer = check_landing_date(claim, url)
+    assert answer["matches"] is expected
+    assert answer["observed"] == "2025-03-04"
+    assert "2026" not in answer["text"]
+    assert check_landing_date(claim.replace("Example-9", "Example-8"), url) is None
+    assert check_landing_date(claim.replace("the Moon", "Mars"), url) is None
+    assert check_landing_date(claim.replace("land on", "not land on"), url) is None
+    assert check_landing_date(claim, "https://www.isro.gov.in.example.net/") is None
+    read.return_value["content"] = content + " Example-9 landed on the Moon on 5 March 2025."
+    assert check_landing_date(claim, url) is None
+    read.return_value["content"] = "The lander soft-landed on 4 March 2025 on the Moon."
+    assert check_landing_date(claim, url) is None
+
+
+def test_agency_dates_are_not_precomputed(monkeypatch):
+    from backend.services.research.source_attribution import check_landing_date
+    def capture(url, **kwargs):
+        return {"status": "success", "url": url, "content": "Chandrayaan-3 landed on the Moon on July 1, 2030."}
+    monkeypatch.setattr(agent_reach_service, "read", capture)
+    answer = check_landing_date("Chandrayaan-3 landed on the Moon on 1 July 2030.", None)
+    assert answer["matches"] and answer["source_selection"] == "curated agency record"
+    monkeypatch.setattr(agent_reach_service, "read", lambda *a, **kw: {"status": "failed"})
+    assert check_landing_date("Chandrayaan-3 landed on the Moon on 1 July 2030.", None) is None

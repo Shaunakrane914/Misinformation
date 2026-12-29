@@ -64,7 +64,16 @@ class ResearchAgent:
                 purpose=purpose,
                 max_output_tokens=512,
             )
-            return structured.model_dump()
+            parsed = structured.model_dump()
+            response = gemini_service.gateway.last_response
+            if response is not None:
+                parsed["llm_provenance"] = {
+                    "provider": response.provider,
+                    "model": response.model,
+                    "synthetic": response.synthetic,
+                    "evidence_eligible": not response.synthetic,
+                }
+            return parsed
 
         raw_llm = self._call_gemini(prompt, purpose=purpose)
         return self.extract_json(raw_llm)
@@ -263,14 +272,6 @@ Where overall_evidence_confidence represents:
         if context_snippets:
             try:
                 parsed = self._call_gemini_structured(prompt, purpose="claim_synthesis")
-                response = gemini_service.gateway.last_response
-                if response is not None:
-                    parsed["llm_provenance"] = {
-                        "provider": response.provider,
-                        "model": response.model,
-                        "synthetic": response.synthetic,
-                        "evidence_eligible": not response.synthetic,
-                    }
             except Exception as e_llm:
                 synthesis_unavailable = True
                 logger.info(f"[ResearchAgent] Advisory reasoning unavailable; failing closed: {e_llm}")

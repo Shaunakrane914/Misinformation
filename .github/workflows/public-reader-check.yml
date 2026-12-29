@@ -1,0 +1,41 @@
+name: Aegis public reader checks
+on:
+  push:
+    branches: [diagnostics/aegis-reader-20261230]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check public response contracts without credentials
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, urllib.error
+          api = 'https://misinformation-1ouh.onrender.com'
+          front = 'https://aegis-protocol-110.pages.dev'
+          def check(url, link=None):
+              started = time.monotonic()
+              payload = json.dumps({'url': link, 'max_chars': 50000}).encode() if link else None
+              try:
+                  request = urllib.request.Request(url, data=payload, headers={'Content-Type':'application/json'})
+                  with urllib.request.urlopen(request, timeout=85) as res:
+                      body = res.read(2000000)
+                      print(url, link, res.status, round(time.monotonic()-started,2))
+                      if link:
+                          doc = json.loads(body)
+                          txt = doc.get('content') or doc.get('markdown') or ''
+                          print('reader',doc.get('status'),doc.get('failure_kind'),doc.get('backend'),len(txt),doc.get('fallback_used'),
+                                'phrase match', 'AI research and deployment company' in txt or '2023' in txt)
+                          print('failure types', [row.get('failure_kind') for row in doc.get('provider_failures',[])])
+                          print('transport keys',list((doc.get('transport') or {}).keys()))
+                      if url.startswith(front):
+                          print('URL handoff released', b'followSourceLabel' in body)
+              except Exception as exc:
+                  print(url, type(exc).__name__,getattr(exc,'code',None))
+          check(front + '/edition/missions.js')
+          check(api + '/api/healthz')
+          for link in ('https://openai.com/about/', 'https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'):
+              check(api + '/api/agent-reach/read', link)
+          PY

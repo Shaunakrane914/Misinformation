@@ -5,14 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
-  release:
+  dates:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dbf0218ce2a687eb9fbe5c8c14469bcc7420b9c4
-          persist-credentials: false
       - name: Public Aegis verification
         run: |
           python3 -u - <<'PY'
@@ -34,20 +30,20 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          import importlib.util
-          from unittest.mock import patch
-          spec=importlib.util.spec_from_file_location("attribution","backend/services/research/source_attribution.py")
-          module=importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(module)
-          isro=module._MISSION_RECORDS["chandrayaan-3"]
-          row=check(api+'/api/agent-reach/read',{"url":isro,"max_chars":50000})
-          content=row.get("content") or row.get("markdown") or ""
-          print('reader state',row.get('status'),row.get('fallback_used'),row.get('url')==isro,(row.get('transport') or {}).get('endpoint')==isro)
-          print('landing phrase',repr(content[max(0,content.find('soft-landed')-190):content.find('soft-landed')+100]))
-          with patch.object(module,'_capture',return_value=row):
-              for year in [2023,2022]:
-                  claim=f"Did India's Chandrayaan-3 land on the Moon on 23 August {year}? Show me the original ISRO source."
-                  event=module.check_landing_date(claim,None)
-                  print('date check',year,event and event['observed'],event and event['matches'])
-                  assert event and event['matches']==(year==2023)
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
+          time.sleep(95)
+          check(api + '/api/readyz')
+          passed = 0
+          for year in (2023,2022):
+              text=f"India's Chandrayaan-3 landed on the Moon on 23 August {year}."
+              payload={'claim_text':text,'source_url':isro}
+              if year==2023:
+                  payload={'claim_text':"Did India's Chandrayaan-3 land on the Moon on 23 August 2023? Show me the original ISRO source."}
+              row=check(api+'/api/claims/verify',payload)
+              links=(row.get('supporting_evidence') or []) + (row.get('refuting_evidence') or [])
+              print('date check',year,row.get('verification_status'),row.get('verdict'),
+                    'cites ISRO',any(r.get('url')==isro for r in links))
+              ok = row.get('verdict')==('TRUE' if year==2023 else 'FALSE') and any(r.get('url')==isro and '23 August 2023' in r.get('text','') for r in links)
+              passed += int(ok)
+          assert passed==2, 'Both the verdict and the primary citation are required'
           PY

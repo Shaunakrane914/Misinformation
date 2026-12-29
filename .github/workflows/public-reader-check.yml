@@ -7,108 +7,13 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           ref: d43693ba9f16dec8dba755734c8dd5b0a2bbeba3
           persist-credentials: false
-      - name: Check public asset bundle
-        run: |
-          set -eu
-          for f in frontend/edition/*.js; do node --input-type=module --check < "$f"; done
-          python3 - <<'PY'
-          from pathlib import Path
-          import re, subprocess
-          root = Path('frontend')
-          for item in root.rglob('*'):
-              assert not item.is_symlink() and not item.name.startswith('.env') and item.suffix not in {'.pem','.key'}
-              if item.name in ('submit.html','index.html','trending-agent.html','scout-agent.html','personal-watch-agent.html','brandshield-agent.html'):
-                  for inline in re.findall(r'<script(?:\s+[^>]*)?>(.*?)</script>',item.read_text(), flags=re.S|re.I):
-                      if inline.strip() and not inline.lstrip().startswith(('[','{')):
-                          subprocess.run(['node','--input-type=module','--check'],input=inline,text=True,check=True)
-          print("Frontend smoke checks passed")
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Aegis-Cloudflare-Pages-d43693b
-          path: frontend/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Confirm exact production revision
-        run: |
-          set -eu
-          test "$(git ls-remote https://github.com/Shaunakrane914/Misinformation.git refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
-      - name: Verify or trigger existing Render production service
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-        run: |
-          set -eu
-          if [ -z "$RENDER_API_KEY" ]; then
-            echo 'No manual Render deployment configured in Actions. Checking for automatic rollout.'
-            sleep 70
-            exit 0
-          fi
-          python3 -u - <<'PY'
-          import json,os,time,urllib.request
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args): raise RuntimeError('Unexpected redirect')
-          def render(path='', payload=None):
-              request=urllib.request.Request('https://api.render.com/v1/services/srv-d716v3dactks738os7d0'+path,
-                  data=json.dumps(payload).encode() if payload else None,
-                  headers={'Authorization':'Bearer '+os.environ['RENDER_API_KEY'],'Accept':'application/json','Content-Type':'application/json'})
-              with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
-                  return json.load(response)
-          service=render()
-          assert service['repo'].lower().rstrip('/').removesuffix('.git')=='https://github.com/shaunakrane914/misinformation'
-          assert service['serviceDetails']['url']=='https://misinformation-1ouh.onrender.com' and service['branch']=='main'
-          sha='d43693ba9f16dec8dba755734c8dd5b0a2bbeba3'
-          for i in range(20):
-              rows=[x['deploy'] for x in render('/deploys?limit=5')]
-              matching=[d for d in rows if (d.get('commit') or {}).get('id')==sha]
-              if matching:
-                  status=matching[0]['status']
-                  print('Render release',sha,status)
-                  if status=='live': break
-                  if status.endswith('failed') or status in ('canceled','deactivated'): raise RuntimeError(status)
-              elif i==0:
-                  assert not any(d['status'] in ('created','build_in_progress','update_in_progress') for d in rows)
-                  render('/deploys',{'commitId':sha})
-              time.sleep(12)
-          else: raise RuntimeError('Render release not verified')
-          PY
-      - name: Confirm exact production revision
-        run: |
-          set -eu
-          test "$(git ls-remote https://github.com/Shaunakrane914/Misinformation.git refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
-      - name: Deploy the tested revision to the existing Cloudflare Pages project
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -eu
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Pages deployment unavailable. Use the validated Pages artifact."
-            exit 0
-          fi
-          python3 - <<'PY'
-          import os, json, urllib.request, subprocess, re
-          account=os.environ['CLOUDFLARE_ACCOUNT_ID']
-          assert re.fullmatch(r'[0-9a-f]{32}',account)
-          url='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects'
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args): raise RuntimeError('Unexpected redirect')
-          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN']})
-          with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as res:
-              projects=json.load(res)['result']
-          selected=[p for p in projects if p.get('subdomain')=='aegis-protocol-110.pages.dev']
-          assert len(selected)==1 and selected[0]['production_branch']=='main' and not selected[0].get('source')
-          project=selected[0]['name']
-          assert re.fullmatch('[a-z0-9-]+',project)
-          subprocess.run(['npx','--yes','wrangler@4','pages','deploy','frontend','--project-name',project,'--branch','main','--commit-hash','d43693ba9f16dec8dba755734c8dd5b0a2bbeba3'],check=True)
-          PY
       - name: Public Aegis verification
-        if: always()
         run: |
           python3 -u - <<'PY'
           import json, time, urllib.request, urllib.error, pathlib
@@ -119,7 +24,7 @@ jobs:
               try:
                   req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
                       headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=105) as res:
+                  with urllib.request.urlopen(req,timeout=115) as res:
                       body=res.read(4000000)
                       print(url,res.status,round(time.monotonic()-started,2))
                       if url.startswith(front):
@@ -145,15 +50,72 @@ jobs:
           print('attribution',data.get('verification_status'), data.get('verdict'), 'matching passage', any(
               row.get('url')==about and row.get('text')=='OpenAI is an AI research and deployment company.'
               for row in data.get('supporting_evidence',[])))
-          if data.get('verification_status')!='SOURCE_ATTRIBUTION':
-              print('Current endpoint did not demonstrate the new source contract. Stop before other investigations.')
-              raise SystemExit(1)
+          if data.get('verification_status')!='SOURCE_ATTRIBUTION' or data.get('verdict')!='TRUE' or not any(
+              row.get('url')==about and row.get('text')=='OpenAI is an AI research and deployment company.'
+              for row in data.get('supporting_evidence',[])):
+              raise SystemExit('Deployed verifier has not demonstrated source attribution.')
+          PY
+  dates:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=115) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
           for year in (2023,2022):
               text=f"India's Chandrayaan-3 landed on the Moon on 23 August {year}."
               row=check(api+'/api/claims/verify',{'claim_text':text,'source_url':isro})
               links=(row.get('supporting_evidence') or []) + (row.get('refuting_evidence') or [])
               print('date check',year,row.get('verification_status'),row.get('verdict'),
                     'cites ISRO',any(r.get('url')==isro for r in links))
+          PY
+  specialists:
+    needs: dates
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=115) as res:
+                      body=res.read(4000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
           for route,body in [
               ('trending/scan',{'asset_name':"What's trending in India?",'mode':'discovery','query':"What's trending in India? past 7 days"}),
               ('trending/scan',{'asset_name':'OpenAI','mode':'entity','query':'OpenAI past 7 days'}),

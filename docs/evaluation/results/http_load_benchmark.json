@@ -1,0 +1,117 @@
+{
+  "benchmark": "aegis_concurrent_async_http_load",
+  "transport": "httpx.AsyncClient + FastAPI ASGITransport (deterministic offline DB + stubbed background worker)",
+  "timestamp_utc": "2026-12-29T04:01:20.937441+00:00",
+  "requests_per_worker": 6,
+  "concurrencies": [
+    25,
+    50
+  ],
+  "waves": {
+    "concurrency_25": {
+      "healthz": {
+        "endpoint": "GET /api/healthz",
+        "concurrency": 25,
+        "total_requests": 150,
+        "wall_seconds": 0.056,
+        "rps": 2673.9,
+        "status_codes": {
+          "200": 150
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 9.14,
+        "p95_ms": 9.8,
+        "p99_ms": 10.16,
+        "mean_ms": 8.97
+      },
+      "claims_submit": {
+        "endpoint": "POST /api/claims/submit",
+        "concurrency": 25,
+        "total_requests": 150,
+        "wall_seconds": 0.983,
+        "rps": 152.6,
+        "status_codes": {
+          "200": 150
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 45.69,
+        "p95_ms": 381.72,
+        "p99_ms": 761.56,
+        "mean_ms": 87.26
+      },
+      "metrics": {
+        "endpoint": "GET /metrics",
+        "concurrency": 25,
+        "total_requests": 150,
+        "wall_seconds": 0.105,
+        "rps": 1431.9,
+        "status_codes": {
+          "200": 150
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 10.97,
+        "p95_ms": 49.08,
+        "p99_ms": 49.36,
+        "mean_ms": 16.96
+      }
+    },
+    "concurrency_50": {
+      "healthz": {
+        "endpoint": "GET /api/healthz",
+        "concurrency": 50,
+        "total_requests": 300,
+        "wall_seconds": 0.117,
+        "rps": 2555.3,
+        "status_codes": {
+          "200": 300
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 18.09,
+        "p95_ms": 22.43,
+        "p99_ms": 22.51,
+        "mean_ms": 18.71
+      },
+      "claims_submit": {
+        "endpoint": "POST /api/claims/submit",
+        "concurrency": 50,
+        "total_requests": 300,
+        "wall_seconds": 2.383,
+        "rps": 125.9,
+        "status_codes": {
+          "200": 300
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 85.29,
+        "p95_ms": 985.69,
+        "p99_ms": 1624.88,
+        "mean_ms": 193.07
+      },
+      "metrics": {
+        "endpoint": "GET /metrics",
+        "concurrency": 50,
+        "total_requests": 300,
+        "wall_seconds": 0.138,
+        "rps": 2173.1,
+        "status_codes": {
+          "200": 300
+        },
+        "error_rate_pct": 0.0,
+        "p50_ms": 22.77,
+        "p95_ms": 24.29,
+        "p99_ms": 24.32,
+        "mean_ms": 22.17
+      }
+    }
+  },
+  "rate_limit_verification": {
+    "configured_rpm_limit": 20,
+    "burst_requests": 35,
+    "status_codes": {
+      "200": 20,
+      "429": 15
+    },
+    "http_200_count": 20,
+    "http_429_count": 15,
+    "enforced_cleanly": true
+  }
+}

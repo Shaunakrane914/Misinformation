@@ -1,0 +1,90 @@
+{
+  "verified_at_utc": "2026-12-29T05:04:38Z",
+  "docker_compose_config_quiet_exit": 0,
+  "alembic_pgvector_live": {
+    "postgres_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "extensions": {
+      "pgcrypto": "1.3",
+      "vector": "1.0.0"
+    },
+    "upgrade_1_stdout": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial_pgvector, Initial PostgreSQL + pgvector schema matching backend/setup_aegis_db.sql and claim_job_leases.",
+    "current_after_upgrade_1": "0001_initial_pgvector (head)\nINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.",
+    "tables_after_upgrade": [
+      "active_signals",
+      "alembic_version",
+      "claim_job_leases",
+      "claim_research",
+      "claims",
+      "deployed_measures",
+      "evidence",
+      "investigation_reports",
+      "passage_embeddings",
+      "verified_threats"
+    ],
+    "key_indexes": {
+      "idx_claim_leases_expiry": "CREATE INDEX idx_claim_leases_expiry ON public.claim_job_leases USING btree (lease_expires_at)",
+      "idx_passage_embeddings_hnsw": "CREATE INDEX idx_passage_embeddings_hnsw ON public.passage_embeddings USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    "passage_embeddings_embedding_type": "vector(384)",
+    "downgrade_stdout": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade 0001_initial_pgvector -> , Initial PostgreSQL + pgvector schema matching backend/setup_aegis_db.sql and claim_job_leases.",
+    "tables_after_downgrade": [
+      "alembic_version"
+    ],
+    "upgrade_2_stdout": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial_pgvector, Initial PostgreSQL + pgvector schema matching backend/setup_aegis_db.sql and claim_job_leases.",
+    "current_after_upgrade_2": "0001_initial_pgvector (head)\nINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.",
+    "status": "PASSED"
+  },
+  "redis_live": {
+    "redis_version": "7.4.12",
+    "distributed_rate_limit": {
+      "instances": 2,
+      "max_requests": 20,
+      "window_seconds": 60,
+      "total_requests": 35,
+      "allowed": 20,
+      "denied": 15,
+      "sample_retry_after_seconds": [
+        60,
+        60,
+        60
+      ]
+    },
+    "redis_streams_crash_recovery": {
+      "enqueued_ids": [
+        "1798520683631-0",
+        "1798520683632-0",
+        "1798520683633-0"
+      ],
+      "duplicate_enqueue_returned": null,
+      "worker_1_read_without_ack": [
+        "claim-alpha"
+      ],
+      "pending_after_worker_1_crash": {
+        "pending": 1,
+        "min_id": "1798520683631-0",
+        "max_id": "1798520683631-0",
+        "consumers": [
+          {
+            "name": "worker-1",
+            "pending": 1
+          }
+        ]
+      },
+      "worker_2_xautoclaim_reclaimed": [
+        "claim-alpha"
+      ],
+      "worker_2_drained_remaining": [
+        "claim-beta",
+        "claim-gamma"
+      ],
+      "pending_after_ack": {
+        "pending": 0,
+        "min_id": null,
+        "max_id": null,
+        "consumers": []
+      }
+    },
+    "status": "PASSED"
+  },
+  "pytest_live_output": "============================= test session starts =============================\nplatform win32 -- Python 3.13.5, pytest-8.4.2, pluggy-1.6.0 -- C:\\Users\\Shaunak Rane\\AppData\\Local\\Programs\\Python\\Python313\\python.exe\ncachedir: .pytest_cache\nrootdir: C:\\Users\\Shaunak Rane\\Desktop\\Projects\\Misinformation\nconfigfile: pyproject.toml\nplugins: anyio-4.16.0, langsmith-0.17.0, rerunfailures-16.0.1\ncollecting ... collected 8 items\n\ntests/unit/test_alembic_and_redis.py::test_alembic_single_head_and_no_hardcoded_secrets PASSED [ 12%]\ntests/unit/test_alembic_and_redis.py::test_alembic_initial_migration_matches_schema_contract PASSED [ 25%]\ntests/unit/test_alembic_and_redis.py::test_migrations_env_dsn_resolution_order PASSED [ 37%]\ntests/unit/test_alembic_and_redis.py::test_redis_sliding_window_lua_and_shared_quota PASSED [ 50%]\ntests/unit/test_alembic_and_redis.py::test_redis_claim_stream_queue_idempotency_and_crash_recovery PASSED [ 62%]\ntests/unit/test_alembic_and_redis.py::test_bounded_rate_limiter_opt_in_redis_fallback PASSED [ 75%]\ntests/unit/test_alembic_and_redis.py::test_live_alembic_roundtrip PASSED [ 87%]\ntests/unit/test_alembic_and_redis.py::test_live_redis_distributed_rate_limit_and_streams PASSED [100%]\n\n============================== 8 passed in 2.59s =============================="
+}

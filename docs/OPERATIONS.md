@@ -72,6 +72,35 @@ Provider timeouts, denied access and empty research outcomes need separate diagn
 Inspect candidate, read, body, qualified-source and passage counts rather than only
 HTTP status or total text length. Do not bypass a 401/403/429 using another reader.
 
+## PostgreSQL migrations, Redis Streams and Compose stack
+
+`docker-compose.yml` wires `aegis-api` to `pgvector/pgvector:pg16` and `redis:7-alpine`
+with health checks, named volumes (`pgdata`, `redisdata`), and environment-driven
+credentials (`POSTGRES_PASSWORD` defaults to `aegis_local_dev` for local dev only).
+
+```bash
+docker compose up -d postgres redis
+export AEGIS_POSTGRES_DSN="postgresql://aegis:aegis_local_dev@127.0.0.1:5432/aegis"
+alembic upgrade head
+alembic current
+```
+
+- **Alembic schema (`migrations/versions/0001_initial_pgvector.py`):** manages all 9
+  PostgreSQL tables (`claims`, `evidence`, `claim_research`, `investigation_reports`,
+  `active_signals`, `verified_threats`, `deployed_measures`, `passage_embeddings` with
+  `vector(384)` + `idx_passage_embeddings_hnsw`, and `claim_job_leases`). Credentials
+  are never stored in `alembic.ini`; `migrations/env.py` resolves `AEGIS_POSTGRES_DSN`,
+  `DATABASE_URL`, or `AEGIS_PGVECTOR_DSN`.
+- **Redis rate limiting (`backend/infrastructure/redis_backend.py`):** strictly opt-in
+  via `AEGIS_REDIS_URL` (SQLite/in-memory defaults stay unchanged when unset). Uses an
+  atomic Lua sorted-set sliding window (`RedisSlidingWindowRateLimiter`) with Redis
+  server `TIME` for cross-replica consistency; falls back to bounded local memory if
+  Redis errors and `AEGIS_RATE_LIMIT_FAIL_OPEN=true`.
+- **Redis Streams claim queue (`RedisClaimStreamQueue`):** durable consumer-group queue
+  (`XADD` with idempotent `SET NX EX` dedup, `XREADGROUP`, `XACK`, and `XAUTOCLAIM`
+  stale-job recovery for crashed workers). Run `docker compose up --build` to start the
+  full local stack.
+
 ## Validation and data
 
 ```bash

@@ -33,7 +33,9 @@ extraction limits and downloadable reports.
   and `PgVectorPassageStore` supporting PostgreSQL `pgvector` HNSW cosine indexing with exact SQLite/memory parity fallback.
 - **Evidence:** source identifiers, content hashes, exact passage offsets and separate
   roles for primary records, reporting, community leads and reference background.
-- **Reliability:** crash-safe SQLite-backed durable job leasing (`recover_stale_jobs()`),
+- **Reliability:** crash-safe SQLite durable job leasing (`recover_stale_jobs()`),
+  Alembic PostgreSQL/`pgvector` migrations (`migrations/`), opt-in Redis Streams
+  consumer-group queue (`XAUTOCLAIM` recovery) and Lua sliding-window rate limiter,
   request deadlines, HTTP admission limits, bounded caches, URL/DNS validation, and
   explicit unavailable/insufficient-evidence states.
 - **Observability & Deployment:** Prometheus OpenMetrics histograms (`/metrics`),

@@ -85,6 +85,7 @@ artifacts/lora_stance_adapter/
 !/docs/evaluation/results/aegis_e2e_rag_eval.json
 !/docs/evaluation/results/http_load_benchmark.json
 !/docs/evaluation/results/gpu_lora_stance_benchmark.json
+!/docs/evaluation/results/redis_alembic_live_check.json
 !/docs/showcase/
 /docs/showcase/*.md
 /docs/showcase/composition/AGENTS.md

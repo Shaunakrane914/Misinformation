@@ -1,6 +1,37 @@
-version: "3.8"
-
 services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-aegis}
+      POSTGRES_USER: ${POSTGRES_USER:-aegis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis_local_dev}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegis} -d ${POSTGRES_DB:-aegis}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
   aegis-api:
     build:
       context: .
@@ -9,6 +40,11 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - ALLOWED_ORIGIN=${ALLOWED_ORIGIN:-*}
@@ -16,6 +52,15 @@ services:
       - LOG_LEVEL=INFO
       - AGENT_REACH_ENABLED=true
       - RSS_INGESTION_ENABLED=true
+      - DATABASE_BACKEND=postgresql
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-aegis}
+      - POSTGRES_USER=${POSTGRES_USER:-aegis}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-aegis_local_dev}
+      - AEGIS_POSTGRES_DSN=postgresql://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_local_dev}@postgres:5432/${POSTGRES_DB:-aegis}
+      - AEGIS_PGVECTOR_DSN=postgresql://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_local_dev}@postgres:5432/${POSTGRES_DB:-aegis}
+      - AEGIS_REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_API_KEY_2=${GEMINI_API_KEY_2:-}
       - GEMINI_API_KEY_3=${GEMINI_API_KEY_3:-}
@@ -33,3 +78,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  pgdata:
+  redisdata:

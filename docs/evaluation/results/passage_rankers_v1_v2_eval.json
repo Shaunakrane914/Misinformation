@@ -1,0 +1,235 @@
+{
+  "modes_requested": [
+    "lexical",
+    "dense",
+    "hybrid"
+  ],
+  "evaluations": {
+    "v1_legacy_holdout": {
+      "benchmark": "v1",
+      "fixture_dir": "tests/retrieval_benchmark",
+      "fixture_split": "holdout",
+      "scenarios": 20,
+      "threads": 2,
+      "bootstrap_resamples": 1000,
+      "modes": {
+        "lexical": {
+          "mean_ms": 0.0523,
+          "ndcg_at_3": 0.819,
+          "ndcg_at_3_ci95": [
+            0.7121,
+            0.9184
+          ],
+          "mrr_answerable": 1.0,
+          "mrr_answerable_ci95": [
+            1.0,
+            1.0
+          ],
+          "recall_at_3_answerable": 1.0,
+          "recall_at_3_answerable_ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "dense": {
+          "mean_ms": 36.19,
+          "ndcg_at_3": 0.8296,
+          "ndcg_at_3_ci95": [
+            0.7498,
+            0.9051
+          ],
+          "mrr_answerable": 0.8125,
+          "mrr_answerable_ci95": [
+            0.625,
+            0.9375
+          ],
+          "recall_at_3_answerable": 1.0,
+          "recall_at_3_answerable_ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "hybrid": {
+          "mean_ms": 26.179,
+          "ndcg_at_3": 0.8159,
+          "ndcg_at_3_ci95": [
+            0.7086,
+            0.9149
+          ],
+          "mrr_answerable": 1.0,
+          "mrr_answerable_ci95": [
+            1.0,
+            1.0
+          ],
+          "recall_at_3_answerable": 1.0,
+          "recall_at_3_answerable_ci95": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "v2_diverse_54_entity_holdout": {
+      "benchmark": "v2",
+      "fixture_dir": "tests/retrieval_benchmark_v2",
+      "fixture_split": "holdout",
+      "scenarios": 27,
+      "threads": 2,
+      "bootstrap_resamples": 1000,
+      "modes": {
+        "lexical": {
+          "mean_ms": 0.2073,
+          "ndcg_at_3": 0.611,
+          "ndcg_at_3_ci95": [
+            0.5838,
+            0.64
+          ],
+          "mrr_answerable": 0.5,
+          "mrr_answerable_ci95": [
+            0.5,
+            0.5
+          ],
+          "recall_at_3_answerable": 0.8519,
+          "recall_at_3_answerable_ci95": [
+            0.7778,
+            0.9444
+          ]
+        },
+        "dense": {
+          "mean_ms": 154.3573,
+          "ndcg_at_3": 0.6919,
+          "ndcg_at_3_ci95": [
+            0.6454,
+            0.7412
+          ],
+          "mrr_answerable": 0.5926,
+          "mrr_answerable_ci95": [
+            0.537,
+            0.6667
+          ],
+          "recall_at_3_answerable": 0.9259,
+          "recall_at_3_answerable_ci95": [
+            0.8519,
+            0.9815
+          ]
+        },
+        "hybrid": {
+          "mean_ms": 156.1991,
+          "ndcg_at_3": 0.6297,
+          "ndcg_at_3_ci95": [
+            0.6047,
+            0.6525
+          ],
+          "mrr_answerable": 0.5,
+          "mrr_answerable_ci95": [
+            0.5,
+            0.5
+          ],
+          "recall_at_3_answerable": 0.9074,
+          "recall_at_3_answerable_ci95": [
+            0.8333,
+            0.9815
+          ]
+        }
+      },
+      "manifest_summary": {
+        "benchmark_version": "2.0.0",
+        "description": "Frozen 54-entity zero-overlap multi-chunk retrieval benchmark with hard peer & homograph distractors.",
+        "dev_entities": 27,
+        "dev_holdout_entity_overlap": 0,
+        "holdout_entities": 27,
+        "primary_doc_chars_max": 2058,
+        "primary_doc_chars_min": 1926,
+        "sha256": {
+          "candidates.jsonl": "d60f9febe3819f24a2f6853abf0173958bc0e9714077008f5d0651a1cfc885f9",
+          "labels.jsonl": "0613c5caf9f98214b3fc816277346cdd09bb454a7873e00b324cf13210ff0ca1",
+          "scenarios.jsonl": "e8b5cf82937b21056472d3070eb392356f3823b505026070c3df82ca464818ad"
+        },
+        "total_candidates": 324,
+        "total_distinct_entities": 54,
+        "total_scenarios": 54
+      }
+    },
+    "v2_diverse_54_entity_all": {
+      "benchmark": "v2",
+      "fixture_dir": "tests/retrieval_benchmark_v2",
+      "fixture_split": "all",
+      "scenarios": 54,
+      "threads": 2,
+      "bootstrap_resamples": 1000,
+      "modes": {
+        "lexical": {
+          "mean_ms": 0.1983,
+          "ndcg_at_3": 0.5441,
+          "ndcg_at_3_ci95": [
+            0.4936,
+            0.5884
+          ],
+          "mrr_answerable": 0.4775,
+          "mrr_answerable_ci95": [
+            0.4586,
+            0.4944
+          ],
+          "recall_at_3_answerable": 0.7593,
+          "recall_at_3_answerable_ci95": [
+            0.6759,
+            0.8426
+          ]
+        },
+        "dense": {
+          "mean_ms": 158.5016,
+          "ndcg_at_3": 0.6972,
+          "ndcg_at_3_ci95": [
+            0.6557,
+            0.738
+          ],
+          "mrr_answerable": 0.5988,
+          "mrr_answerable_ci95": [
+            0.5463,
+            0.6574
+          ],
+          "recall_at_3_answerable": 0.9444,
+          "recall_at_3_answerable_ci95": [
+            0.8981,
+            0.9815
+          ]
+        },
+        "hybrid": {
+          "mean_ms": 147.0638,
+          "ndcg_at_3": 0.5939,
+          "ndcg_at_3_ci95": [
+            0.5517,
+            0.6291
+          ],
+          "mrr_answerable": 0.4985,
+          "mrr_answerable_ci95": [
+            0.4799,
+            0.5231
+          ],
+          "recall_at_3_answerable": 0.8426,
+          "recall_at_3_answerable_ci95": [
+            0.7778,
+            0.8981
+          ]
+        }
+      },
+      "manifest_summary": {
+        "benchmark_version": "2.0.0",
+        "description": "Frozen 54-entity zero-overlap multi-chunk retrieval benchmark with hard peer & homograph distractors.",
+        "dev_entities": 27,
+        "dev_holdout_entity_overlap": 0,
+        "holdout_entities": 27,
+        "primary_doc_chars_max": 2058,
+        "primary_doc_chars_min": 1926,
+        "sha256": {
+          "candidates.jsonl": "d60f9febe3819f24a2f6853abf0173958bc0e9714077008f5d0651a1cfc885f9",
+          "labels.jsonl": "0613c5caf9f98214b3fc816277346cdd09bb454a7873e00b324cf13210ff0ca1",
+          "scenarios.jsonl": "e8b5cf82937b21056472d3070eb392356f3823b505026070c3df82ca464818ad"
+        },
+        "total_candidates": 324,
+        "total_distinct_entities": 54,
+        "total_scenarios": 54
+      }
+    }
+  }
+}

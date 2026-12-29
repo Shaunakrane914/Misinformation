@@ -1,0 +1,17 @@
+{
+  "benchmark_version": "2.0.0",
+  "description": "Frozen 54-entity zero-overlap multi-chunk retrieval benchmark with hard peer & homograph distractors.",
+  "dev_entities": 27,
+  "dev_holdout_entity_overlap": 0,
+  "holdout_entities": 27,
+  "primary_doc_chars_max": 2058,
+  "primary_doc_chars_min": 1926,
+  "sha256": {
+    "candidates.jsonl": "d60f9febe3819f24a2f6853abf0173958bc0e9714077008f5d0651a1cfc885f9",
+    "labels.jsonl": "0613c5caf9f98214b3fc816277346cdd09bb454a7873e00b324cf13210ff0ca1",
+    "scenarios.jsonl": "e8b5cf82937b21056472d3070eb392356f3823b505026070c3df82ca464818ad"
+  },
+  "total_candidates": 324,
+  "total_distinct_entities": 54,
+  "total_scenarios": 54
+}

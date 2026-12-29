@@ -1,8 +1,9 @@
 -- Aegis Protocol — Complete Production Database Schema (Supabase / PostgreSQL)
 -- ==============================================================================
 
--- Enable UUID extension if not enabled
+-- Enable UUID and pgvector extensions if not enabled
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS vector;
 
 -- Table 1: Core Verified Claims
 CREATE TABLE IF NOT EXISTS claims (
@@ -25,15 +26,35 @@ CREATE TABLE IF NOT EXISTS claims (
 CREATE TABLE IF NOT EXISTS evidence (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   claim_id uuid REFERENCES claims(id) ON DELETE CASCADE,
+  evidence_text text,
   source_url text,
   canonical_url text,
+  source_name text,
   publisher text,
   title text,
+  credibility_score float DEFAULT 0.8,
   stance text NOT NULL DEFAULT 'supporting', -- 'supporting', 'refuting', 'neutral'
   summary text NOT NULL,
   retrieval_method text DEFAULT 'agent_reach_scraper',
   retrieval_timestamp timestamptz DEFAULT now(),
   metadata jsonb DEFAULT '{}'::jsonb
+);
+
+-- Table 2B: Persisted Forensic Research Corpora
+CREATE TABLE IF NOT EXISTS claim_research (
+  claim_id uuid PRIMARY KEY REFERENCES claims(id) ON DELETE CASCADE,
+  funnel_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  corpus_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz DEFAULT now()
+);
+
+-- Table 2C: Saved Unified Investigation Reports
+CREATE TABLE IF NOT EXISTS investigation_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  agent text NOT NULL,
+  query text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  report_json jsonb NOT NULL
 );
 
 -- Table 3: Active Market Signals (Scout Agent Financial Surveillance)
@@ -79,11 +100,29 @@ CREATE TABLE IF NOT EXISTS deployed_measures (
   metadata jsonb
 );
 
+-- Table 2D: Dense Passage Embeddings (pgvector HNSW Cosine Index)
+CREATE TABLE IF NOT EXISTS passage_embeddings (
+  passage_id text PRIMARY KEY,
+  evidence_id text NOT NULL,
+  claim_id uuid REFERENCES claims(id) ON DELETE CASCADE,
+  source_url text,
+  text text NOT NULL,
+  model_name text NOT NULL DEFAULT 'sentence-transformers/all-MiniLM-L6-v2',
+  embedding vector(384) NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Indexes for Query Optimization
 CREATE INDEX IF NOT EXISTS idx_claims_hash ON claims(claim_hash);
 CREATE INDEX IF NOT EXISTS idx_claims_created ON claims(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
 CREATE INDEX IF NOT EXISTS idx_evidence_claim_id ON evidence(claim_id);
+CREATE INDEX IF NOT EXISTS idx_investigation_reports_created_at ON investigation_reports(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_passage_embeddings_claim_id ON passage_embeddings(claim_id);
+CREATE INDEX IF NOT EXISTS idx_passage_embeddings_hnsw
+  ON passage_embeddings USING hnsw (embedding vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64);
 CREATE INDEX IF NOT EXISTS idx_active_signals_timestamp ON active_signals(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_active_signals_ticker ON active_signals(ticker);
 CREATE INDEX IF NOT EXISTS idx_verified_threats_ticker ON verified_threats(ticker);

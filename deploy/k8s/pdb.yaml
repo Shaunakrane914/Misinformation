@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aegis-api-pdb
+  namespace: aegis-protocol
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: aegis-api

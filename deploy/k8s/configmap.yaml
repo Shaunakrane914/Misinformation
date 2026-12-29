@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegis-api-config
+  namespace: aegis-protocol
+data:
+  ENVIRONMENT: "production"
+  PORT: "8000"
+  LOG_LEVEL: "INFO"
+  AEGIS_LOG_FORMAT: "json"
+  ALLOWED_ORIGIN: "https://aegis-protocol-110.pages.dev"
+  AGENT_REACH_ENABLED: "true"
+  RSS_INGESTION_ENABLED: "false"
+  DATABASE_BACKEND: "postgresql"
+  POSTGRES_HOST: "aegis-postgres.aegis-protocol.svc.cluster.local"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "aegis"

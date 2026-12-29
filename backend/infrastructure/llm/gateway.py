@@ -89,6 +89,18 @@ class DefaultLLMGateway(LLMGateway):
             return self.openai_provider
         return self.gemini_provider
 
+    @staticmethod
+    def _record_tokens(response: LLMResponse, prompt: str) -> None:
+        try:
+            from backend.infrastructure.worker_pool_lru import metrics_collector
+
+            usage = getattr(response, "usage", None) or {}
+            p_tok = int(usage.get("prompt_tokens") or max(1, len(prompt) // 4))
+            c_tok = int(usage.get("completion_tokens") or max(1, len(response.content or "") // 4))
+            metrics_collector.observe_llm_tokens(response.provider or "unknown", p_tok, c_tok)
+        except Exception:
+            pass
+
     def _get_live_fallback_chain(self) -> List[Tuple[str, LLMProvider]]:
         """Ordered sequential failover chain: Gemini -> Groq -> OpenAI."""
         return [
@@ -121,6 +133,7 @@ class DefaultLLMGateway(LLMGateway):
         # If mock mode is explicitly configured and authorized, run mock directly
         if self.mock_mode and mock_authorized:
             response = self.mock_provider.generate(prompt, model=None, **kwargs)
+            self._record_tokens(response, prompt)
             self._last_response.set(response)
             return response.content
 
@@ -132,14 +145,18 @@ class DefaultLLMGateway(LLMGateway):
             if not mock_authorized:
                 raise RuntimeError("Live Gemini provider unavailable: no valid API key configured")
             response = self.mock_provider.generate(prompt, model=None, **kwargs)
+            self._record_tokens(response, prompt)
             self._last_response.set(response)
             return response.content
 
         last_error: Optional[Exception] = None
-        for name, provider in available_live:
+        for idx, (name, provider) in enumerate(available_live):
             try:
                 purpose = kwargs.get("purpose")
-                kwargs["purpose"] = purpose
+                call_kwargs = dict(kwargs)
+                call_kwargs["purpose"] = purpose
+                if idx > 0:
+                    call_kwargs["_failover_attempt"] = True
 
                 # Enforce Aegis advisory governance across all live providers
                 from backend.infrastructure.llm.advisory_policy import (
@@ -154,13 +171,14 @@ class DefaultLLMGateway(LLMGateway):
                         inv_id = _investigation.get() or f"live-advisory-{uuid.uuid4().hex[:8]}"
                         with investigation_scope(inv_id):
                             require_advisory(purpose)
-                            response = provider.generate(prompt, model=model, **kwargs)
+                            response = provider.generate(prompt, model=model, **call_kwargs)
                 else:
                     require_advisory(purpose)
-                    response = provider.generate(prompt, model=model, **kwargs)
+                    response = provider.generate(prompt, model=model, **call_kwargs)
 
                 if response.synthetic and not mock_authorized:
                     raise RuntimeError("Synthetic LLM output blocked by fail-closed policy")
+                self._record_tokens(response, prompt)
                 self._last_response.set(response)
                 return response.content
             except AdvisoryProviderBlocked as exc:

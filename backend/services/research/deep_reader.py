@@ -75,9 +75,18 @@ def _http_status(result):
 class DeepReader:
     """Performs diversity-aware deep source acquisition and full-content extraction."""
 
-    def __init__(self, cache_ttl_seconds: int = 900):
-        self._cache: Dict[str, Tuple[Dict[str, Any], float]] = {}  # url -> (result_dict, timestamp)
+    def __init__(self, cache_ttl_seconds: int = 900, max_cache_entries: int = 256):
+        from collections import OrderedDict
+        self._cache: "OrderedDict[tuple[str, int], Tuple[Dict[str, Any], float]]" = OrderedDict()
         self.cache_ttl = cache_ttl_seconds
+        self.max_cache_entries = max(1, int(max_cache_entries))
+
+    def _cache_put(self, key: tuple[str, int], res: Dict[str, Any], ts: float) -> None:
+        if key in self._cache:
+            self._cache.move_to_end(key, last=True)
+        elif len(self._cache) >= self.max_cache_entries:
+            self._cache.popitem(last=False)
+        self._cache[key] = (res, ts)
 
     def _resolve_wrapper(self, item, service):
         """One bounded headline lookup, never treat a search snippet as a body.
@@ -342,6 +351,7 @@ class DeepReader:
         """
         from backend.services.agent_reach import agent_reach_service
         read_service = service if service is not None else agent_reach_service
+        max_body_chars = getattr(read_service, "max_body_chars", 20_000) if service is not None else 12_000
 
         max_reads = max(0, int(max_reads)) if timeout_per_read > 0 else 0
         candidates_to_read, audit = self._select_read_candidates(ranked_candidates, max_reads=max_reads)
@@ -367,8 +377,9 @@ class DeepReader:
                 return item, {'status': 'failed', 'failure_kind': permission['status'],
                     'source_permission': permission, 'network_observed': False}, attempt_id, 0.0
             # Check cache
-            if url in self._cache:
-                cached_res, ts = self._cache[url]
+            cached = self._cache.get((url, max_body_chars))
+            if cached:
+                cached_res, ts = cached
                 if (now - ts) < self.cache_ttl:
                     cached_final = (cached_res.get('transport') or {}).get('endpoint')
                     if cached_final and not source_registry.body_decision(cached_final)['eligible']:
@@ -400,14 +411,14 @@ class DeepReader:
                     # Apply publisher body policy to actual body transport, not
                     # to the search engine used to locate its observed URL.
                     with source_body_scope(), paced_source_request(url):
-                        res = read_service.read(url, max_chars=20_000 if service is not None else 12_000)
+                        res = read_service.read(url, max_chars=max_body_chars)
                     if permission.get('source_family') and permission['status'] != 'EXISTING_ROUTE_POLICY':
                         res = {**res, 'source_registry_managed': True}
                     if resolution:
                         res = {**res, "wrapper_resolution": resolution}
                 dur_ms = round((time.perf_counter() - t0) * 1000, 2)
                 if res.get("status") in ("success", "fallback_soup") and res.get("markdown") and not _challenge_body(res["markdown"]):
-                    self._cache[url] = (res, now)
+                    self._cache_put((url, max_body_chars), res, now)
                 return item, res, attempt_id, dur_ms
             except Exception as e:
                 dur_ms = round((time.perf_counter() - t0) * 1000, 2)

@@ -6,6 +6,7 @@ for external URLs before any HTTP fetching is initiated by scrapers
 or evidence retrieval agents.
 """
 
+from collections import OrderedDict
 import ipaddress
 import logging
 import math
@@ -92,12 +93,22 @@ def is_ip_blocked(ip_str: str) -> bool:
         return True
 
 
-# Thread-safe in-memory DNS resolution cache: host -> (is_valid, error_msg, expiry_timestamp)
-_DNS_CACHE: dict = {}
+# Thread-safe bounded LRU DNS resolution cache: host -> (is_valid, error_msg, expiry_timestamp)
+_DNS_CACHE_MAXSIZE = 1024
+_DNS_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
 _DNS_CACHE_TTL = 300.0  # 5 minutes
 _DNS_SLOTS = threading.BoundedSemaphore(8)
 _DNS_CACHE_LOCK = threading.Lock()
 _DNS_FAILURE_TTL = 1.0  # Resolver errors are not durable security decisions.
+
+
+def _dns_cache_set(host_key: str, is_valid: bool, err: str, expires_at: float) -> None:
+    with _DNS_CACHE_LOCK:
+        if host_key in _DNS_CACHE:
+            _DNS_CACHE.move_to_end(host_key, last=True)
+        elif len(_DNS_CACHE) >= _DNS_CACHE_MAXSIZE:
+            _DNS_CACHE.popitem(last=False)
+        _DNS_CACHE[host_key] = (is_valid, err, expires_at)
 
 
 class DNSResolutionError(OSError):
@@ -245,14 +256,17 @@ def validate_url_safe(url: str, allow_custom_ports: bool = False) -> Tuple[bool,
     now = time.monotonic()
     with _DNS_CACHE_LOCK:
         cached = _DNS_CACHE.get(host_lower)
-    if cached and now < cached[2]:
-        return cached[0], cached[1]
+        if cached and now < cached[2]:
+            _DNS_CACHE.move_to_end(host_lower, last=True)
+            return cached[0], cached[1]
+        if cached:
+            _DNS_CACHE.pop(host_lower, None)
 
     # 7. Check if hostname is directly an IP literal
     try:
         ip_obj = ipaddress.ip_address(host_lower)
         if is_ip_blocked(str(ip_obj)):
-            _DNS_CACHE[host_lower] = (False, f"Direct access to private or reserved IP '{host}' is blocked (SSRF protection).", now + _DNS_CACHE_TTL)
+            _dns_cache_set(host_lower, False, f"Direct access to private or reserved IP '{host}' is blocked (SSRF protection).", now + _DNS_CACHE_TTL)
             return False, f"Direct access to private or reserved IP '{host}' is blocked (SSRF protection)."
     except ValueError:
         # Do not mutate the process-wide socket timeout from concurrent workers.
@@ -265,22 +279,22 @@ def validate_url_safe(url: str, allow_custom_ports: bool = False) -> Tuple[bool,
             for ip in resolved_ips:
                 if is_ip_blocked(ip):
                     err = f"Hostname '{host}' resolved to restricted IP address '{ip}' (SSRF protection)."
-                    _DNS_CACHE[host_lower] = (False, err, now + _DNS_CACHE_TTL)
+                    _dns_cache_set(host_lower, False, err, now + _DNS_CACHE_TTL)
                     return False, err
-            _DNS_CACHE[host_lower] = (True, "", now + _DNS_CACHE_TTL)
+            _dns_cache_set(host_lower, True, "", now + _DNS_CACHE_TTL)
         except (DNSResolutionError, socket.gaierror) as e:
             err = f"DNS resolution failed for hostname '{host}': {e}"
             # Keep brief negative caching for bursts, but do not turn an OS
             # resolver outage into a 60s unsafe-host decision across requests.
-            _DNS_CACHE[host_lower] = (False, err, time.monotonic() + _DNS_FAILURE_TTL)
+            _dns_cache_set(host_lower, False, err, time.monotonic() + _DNS_FAILURE_TTL)
             return False, err
         except TimeoutError as e:
             err = f"DNS resolution failed for hostname '{host}': {e}"
-            _DNS_CACHE[host_lower] = (False, err, time.monotonic() + _DNS_FAILURE_TTL)
+            _dns_cache_set(host_lower, False, err, time.monotonic() + _DNS_FAILURE_TTL)
             return False, err
         except Exception as e:
             err = f"Error validating host '{host}': {e}"
-            _DNS_CACHE[host_lower] = (False, err, now + 60.0)
+            _dns_cache_set(host_lower, False, err, now + 60.0)
             return False, err
 
     return True, ""

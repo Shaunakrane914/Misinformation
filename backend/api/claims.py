@@ -41,10 +41,11 @@ try:
 except ImportError:
     np = None
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
 from backend.db import database as db
+from backend.infrastructure.worker_pool_lru import metrics_collector, shared_claim_cache
 from backend.workers.claim_worker import process_claim
 from backend.services.research.source_lineage import SourceLineageEngine
 from backend.services.research.replay_ledger import replay_ledger
@@ -90,12 +91,14 @@ def get_investigator_agent():
 class ClaimVerifyRequest(BaseModel):
     claim_text: Optional[str] = Field(
         None,
+        max_length=10000,
         description="The statement, news headline, or rumor to fact-check with multi-agent intelligence.",
         json_schema_extra={"example": "Scientists discovered that drinking boiled lemon water completely cures cancer within 48 hours."}
     )
-    claim: Optional[str] = Field(None, description="Alias for claim_text.")
+    claim: Optional[str] = Field(None, max_length=10000, description="Alias for claim_text.")
     source_url: Optional[str] = Field(
         None,
+        max_length=2048,
         description="Optional source link or tweet URL where the claim was observed.",
         json_schema_extra={"example": "https://twitter.com/health_news/status/18361234567"}
     )
@@ -107,19 +110,24 @@ class ClaimVerifyRequest(BaseModel):
             text = data.get("claim_text") or data.get("claim")
             if not text or not str(text).strip() or len(str(text).strip()) < 5:
                 raise ValueError("A valid claim or claim_text of at least 5 characters is required.")
-            data["claim_text"] = str(text).strip()
+            cleaned = str(text).strip()
+            if len(cleaned) > 10000:
+                raise ValueError("Claim text must be at most 10000 characters.")
+            data["claim_text"] = cleaned
         return data
 
 
 class ClaimSubmitRequest(BaseModel):
     claim_text: Optional[str] = Field(
         None,
+        max_length=10000,
         description="Claim text for background queuing and database insertion.",
         json_schema_extra={"example": "Leaked memo reveals Nvidia is acquiring AMD in $150B secret merger."}
     )
-    claim: Optional[str] = Field(None, description="Alias for claim_text.")
+    claim: Optional[str] = Field(None, max_length=10000, description="Alias for claim_text.")
     source_url: Optional[str] = Field(
         None,
+        max_length=2048,
         description="Optional origin URL.",
         json_schema_extra={"example": "https://reddit.com/r/stocks/comments/xyz123"}
     )
@@ -131,7 +139,10 @@ class ClaimSubmitRequest(BaseModel):
             text = data.get("claim_text") or data.get("claim")
             if not text or not str(text).strip() or len(str(text).strip()) < 5:
                 raise ValueError("A valid claim or claim_text of at least 5 characters is required.")
-            data["claim_text"] = str(text).strip()
+            cleaned = str(text).strip()
+            if len(cleaned) > 10000:
+                raise ValueError("Claim text must be at most 10000 characters.")
+            data["claim_text"] = cleaned
         return data
 
 
@@ -164,7 +175,8 @@ def verify_claim_sync(request: ClaimVerifyRequest):
         claim_ingestion = get_claim_ingestion_agent()
         ingest_res = claim_ingestion.ingest(claim_text=claim_raw, source_url=request.source_url)
         norm_text = ingest_res.get("normalized_text") or claim_raw
-        claim_hash = ingest_res.get("claim_id") or hashlib.sha256(norm_text.encode('utf-8')).hexdigest()
+        claim_hash = ingest_res.get("claim_hash") or hashlib.sha256(norm_text.encode('utf-8')).hexdigest()
+        claim_uuid = str(ingest_res.get("claim_id") or "")
         atomic_claims = claim_ingestion.decompose_claim(norm_text)
 
         # 2. Gather Evidence via ResearchAgent using shared ResearchEngine
@@ -222,10 +234,10 @@ def verify_claim_sync(request: ClaimVerifyRequest):
         youtube_items = [s for s in rc.get("video_sources", []) if s.get("channel") == "youtube" or "youtube.com" in s.get("canonical_url", "")]
         news_items = [s for s in rc.get("primary_sources", []) + rc.get("deep_read_sources", []) if s.get("channel") in ("news", "rss")]
 
-        # If social items weren't part of primary corpus, route non-blocking query via NativeRouter
+        # If social items weren't part of primary corpus, route non-blocking query via AgentReachService
         if not (reddit_items or twitter_items or youtube_items):
             try:
-                from backend.services.agent_reach_service import agent_reach_service
+                from backend.services.agent_reach import agent_reach_service
                 radar_res = agent_reach_service.retrieve_many(
                     channel_queries={"news": [{"query_text": norm_text}], "web": [{"query_text": norm_text}]},
                     domain="fact_check",
@@ -362,21 +374,31 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                        if clean_verdict in ("TRUE", "FALSE", "MISLEADING", "PARTIALLY_TRUE") else None)
         duration = round(time.perf_counter() - start_time, 2)
 
-        # Database cache insertion
+        # Persist canonical claim row keyed by real UUID (never claim_hash)
         try:
-            existing = db.get_claim_by_hash(claim_hash)
+            existing = db.get_claim_by_id(claim_uuid) if claim_uuid else None
             if not existing:
-                db.insert_claim(claim_hash=claim_hash, claim_text=claim_raw, normalized_text=norm_text)
-                db.update_claim_status(claim_id=claim_hash, status="completed")
+                existing = db.get_claim_by_hash(claim_hash)
+            if not existing:
+                existing = db.insert_claim(
+                    claim_hash=claim_hash,
+                    claim_text=claim_raw,
+                    normalized_text=norm_text,
+                    source_url=request.source_url,
+                )
+            if existing and existing.get("id"):
+                claim_uuid = str(existing["id"])
                 db.update_claim_verdict(
-                    claim_id=claim_hash,
+                    claim_id=claim_uuid,
                     verdict=clean_verdict,
                     confidence=conf_int,
                     severity=investigation_res.get("severity", "Medium"),
-                    reasoning=explanation
+                    reasoning=explanation,
                 )
         except Exception as e_db:
-            logger.debug(f"[VerifySync] Database cache note: {e_db}")
+            logger.warning(f"[VerifySync] Database persistence note: {type(e_db).__name__}: {e_db}")
+
+        canonical_claim_id = claim_uuid or claim_hash
 
         social_radar = {
             "reddit": {
@@ -507,7 +529,7 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             "action_package": ({"copy_debunk": debunk_stmt} if debunk_stmt else None),
             "execution_time_seconds": duration,
             "agents_executed": ["ClaimIngestionAgent", "ResearchAgent", "InvestigatorAgent"],
-            "claim_id": claim_hash,
+            "claim_id": canonical_claim_id,
             "funnel": rc_dict.get("funnel") or {
                 "queries_planned": 0,
                 "queries_executed": 0,
@@ -533,13 +555,13 @@ def verify_claim_sync(request: ClaimVerifyRequest):
             "sources": [c.to_dict() for c in lineage_candidates],
             "candidate_selection_audit": rc_dict.get("candidate_selection_audit") or [],
             "channel_telemetry": rc_dict.get("channel_telemetry") or {},
-            "research_funnel": db.get_claim_research_funnel(claim_hash) or (rc_dict.get("funnel") if evidence_json.get("research_corpus") else None),
+            "research_funnel": db.get_claim_research_funnel(canonical_claim_id) or (rc_dict.get("funnel") if evidence_json.get("research_corpus") else None),
             "has_research_corpus": bool(evidence_json.get("research_corpus")),
-            "research_url": f"/api/claims/{claim_hash}/research" if evidence_json.get("research_corpus") else None
+            "research_url": f"/api/claims/{canonical_claim_id}/research" if evidence_json.get("research_corpus") else None
         }
 
         if evidence_json.get("research_corpus"):
-            db.save_claim_research(claim_hash, evidence_json["research_corpus"])
+            db.save_claim_research(canonical_claim_id, evidence_json["research_corpus"])
 
         # ── Unified Report (schema v3.8.0) ────────────────────────────────────
         try:
@@ -553,7 +575,14 @@ def verify_claim_sync(request: ClaimVerifyRequest):
                 execution_log=rc_dict.get("query_log") or [],
                 queries_planned=len(rc_dict.get("query_log") or []),
             )
-            resp_payload["unified_report"] = _unified.to_dict()
+            _ur_dict = _unified.to_dict()
+            if evidence_json.get("social_signals"):
+                resp_payload["social_signals"] = evidence_json["social_signals"]
+                _ur_dict["social_signals"] = evidence_json["social_signals"]
+            if evidence_json.get("scrape_showcase"):
+                resp_payload["scrape_showcase"] = evidence_json["scrape_showcase"]
+                _ur_dict["scrape_showcase"] = evidence_json["scrape_showcase"]
+            resp_payload["unified_report"] = _ur_dict
         except Exception as _ur_err:
             logger.warning(f"[VerifySync] unified_report assembly note: {_ur_err}")
             resp_payload["unified_report"] = None
@@ -563,8 +592,8 @@ def verify_claim_sync(request: ClaimVerifyRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] verify_claim_sync critical error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Claim verification failed: {str(e)}")
+        logger.error(f"[API] verify_claim_sync critical error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Claim verification failed")
 
 
 @router.post("/api/claims/submit", response_model=ClaimSubmitResponse, summary="Async Claim Ingestion & Queuing")
@@ -602,14 +631,21 @@ def submit_claim(request: ClaimSubmitRequest, background_tasks: BackgroundTasks)
         )
 
     except Exception as e:
-        logger.error(f"[API] Error submitting claim: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error processing claim: {str(e)}")
+        logger.error(f"[API] Error submitting claim: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error submitting claim")
 
 
 @router.get("/api/claims/{claim_id}", summary="Get Claim Status & Results by ID")
 def get_claim_status(claim_id: str):
-    """Get status and results of a claim by ID."""
+    """Get status and results of a claim by ID (backed by TTL-LRU shared_claim_cache)."""
     logger.info(f"[API] GET /claims/{claim_id}")
+    cache_key = f"claim:{claim_id}"
+    cached_payload = shared_claim_cache.get(cache_key)
+    if cached_payload is not None:
+        metrics_collector.observe_cache("claim_lookup", hit=True)
+        return cached_payload
+    metrics_collector.observe_cache("claim_lookup", hit=False)
+
     try:
         claim = db.get_claim_by_id(claim_id)
         if not claim:
@@ -618,7 +654,7 @@ def get_claim_status(claim_id: str):
         evidence_list = db.get_evidence_by_claim_id(claim_id)
         research_funnel = db.get_claim_research_funnel(claim_id)
         has_corpus = bool(db.get_claim_research(claim_id))
-        return {
+        payload = {
             "claim_id": claim_id,
             "claim_hash": claim.get("claim_hash"),
             "claim_text": claim.get("claim_text"),
@@ -636,11 +672,13 @@ def get_claim_status(claim_id: str):
             "created_at": claim.get("created_at"),
             "updated_at": claim.get("updated_at")
         }
+        shared_claim_cache.put(cache_key, payload)
+        return payload
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Error retrieving claim: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error retrieving claim: {str(e)}")
+        logger.error(f"[API] Error retrieving claim: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error retrieving claim")
 
 
 @router.get("/api/claims/{claim_id}/research", summary="Get Full Forensic Research Corpus by Claim ID")
@@ -672,13 +710,16 @@ def get_claim_research_corpus(claim_id: str):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Error retrieving claim research corpus: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error retrieving research corpus: {str(e)}")
+        logger.error(f"[API] Error retrieving claim research corpus: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error retrieving research corpus")
 
 
 @router.get("/api/claims", summary="List All Claims with Pagination")
-def list_all_claims(limit: int = 50, offset: int = 0):
-    """List all claims in the system with pagination."""
+def list_all_claims(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=10000),
+):
+    """List all claims in the system with bounded pagination."""
     logger.info(f"[API] GET /claims - limit={limit}, offset={offset}")
     try:
         if db.supabase:
@@ -693,8 +734,8 @@ def list_all_claims(limit: int = 50, offset: int = 0):
 
         return {"total_claims": len(claims_list), "limit": limit, "offset": offset, "claims": claims_list}
     except Exception as e:
-        logger.error(f"[API] Error listing claims: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error listing claims: {str(e)}")
+        logger.error(f"[API] Error listing claims: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error listing claims")
 
 
 @router.get("/api/claims/{claim_id}/evidence", summary="Get Evidence for Claim")
@@ -709,5 +750,5 @@ def get_claim_evidence(claim_id: str):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[API] Error fetching evidence for {claim_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[API] Error fetching evidence for {claim_id}: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Error fetching claim evidence")

@@ -1,0 +1,6 @@
+# Example variables file (do not commit real cluster secrets)
+kubeconfig_path = "~/.kube/config"
+namespace       = "aegis-protocol"
+container_image = "ghcr.io/shaunakrane914/aegis-protocol:latest"
+min_replicas    = 2
+max_replicas    = 6

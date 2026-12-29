@@ -11,12 +11,14 @@ import hashlib
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend import __version__
+from backend.api.security import require_response_operator
 from backend.db import database as db
+from backend.infrastructure.worker_pool_lru import shared_claim_cache
 from backend.services.dashboard_loader import load_random_dashboard_claims
 
 logger = logging.getLogger(__name__)
@@ -24,9 +26,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["System & Telemetry"])
 
 
+@router.get("/api/system/drift", summary="Embedding & Query Distribution Drift Telemetry")
+def get_embedding_drift():
+    """Return live Population Stability Index (PSI) and cosine centroid shift metrics."""
+    from backend.services.research.drift_monitor import embedding_drift_monitor
+
+    return embedding_drift_monitor.compute_report()
+
+
 @router.get("/api/system/benchmarks")
 def published_benchmarks():
     """Selected committed offline results, without machine paths or live accuracy claims."""
+    cached = shared_claim_cache.get("system:benchmarks:v1")
+    if cached is not None:
+        return cached
     import json
     from pathlib import Path
     folder = Path(__file__).resolve().parents[2] / "docs/evaluation/results"
@@ -35,7 +48,7 @@ def published_benchmarks():
         ranking = json.loads((folder / "reranker_benchmark_4ad02c2.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise HTTPException(status_code=503, detail="Committed benchmark results unavailable")
-    return {"scope": "HISTORICAL_OFFLINE_EXPERIMENTS", "live_research_accuracy": None,
+    payload = {"scope": "HISTORICAL_OFFLINE_EXPERIMENTS", "live_research_accuracy": None,
         "commit": classification["git_commit"], "recorded_at": classification["timestamp_utc"],
         "classification": {"dataset": "WELFake", "model": classification["model"]["name"],
             "test_samples": classification["dataset"]["split_sizes"]["test"],
@@ -44,10 +57,17 @@ def published_benchmarks():
         "reranker": {"evaluation": ranking["evaluation"], "design": ranking["scientific_disclosure"],
             "raw": ranking["reranker"]["raw_retrieval"], "reranked": ranking["reranker"]["reranked_retrieval"],
             "limitation": "Small controlled candidate pools; not end-to-end retrieval or investigation latency."}}
+    shared_claim_cache.put("system:benchmarks:v1", payload)
+    return payload
 
 
 class GeminiProxyRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=20000, description="Prompt string to execute with model rotation.")
+
+
+class ExplainClaimRequest(BaseModel):
+    claim: str = Field(..., min_length=1, max_length=5000, description="Claim text to explain.")
+    verdict: Optional[str] = Field("Unverified", max_length=64, description="Recorded verdict label.")
 
 
 def normalize_dashboard_verdict(value: Any) -> str:
@@ -330,15 +350,16 @@ async def get_system_agents():
 
 @router.post("/api/gemini")
 @router.post("/.netlify/functions/gemini")
-def gemini_proxy(request: GeminiProxyRequest):
-    """Secure backend proxy for Gemini AI calls with dynamic model rotation."""
+def gemini_proxy(request: GeminiProxyRequest, authorization: str = Header(default="")):
+    """Operator-gated backend proxy for Gemini AI calls with dynamic model rotation."""
+    require_response_operator(authorization)
     try:
         from backend.services.intelligence import call_gemini_text
         text_resp = call_gemini_text(request.prompt)
         return {"text": text_resp}
     except Exception as e:
-        logger.error(f"[API] Gemini proxy failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Gemini generation failed: {str(e)}")
+        logger.error(f"[API] Gemini proxy failed: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Gemini generation failed")
 
 
 @router.get("/api/dashboard/claims")
@@ -397,7 +418,7 @@ def get_dashboard_claims(fresh: bool = False):
 
         sample_id = str(uuid.uuid4())
         first_claim = results[0]["claim"] if results else ""
-        checksum = hashlib.sha1(
+        checksum = hashlib.sha256(
             "\n".join([r["claim"] for r in results]).encode("utf-8", errors="ignore")
         ).hexdigest()
 
@@ -418,14 +439,14 @@ def get_dashboard_claims(fresh: bool = False):
 
 @router.get("/api/dashboard/debug")
 @router.get("/dashboard/debug")
-def dashboard_debug():
-    """Debug endpoint showing dashboard cache state."""
+def dashboard_debug(_operator: None = Depends(require_response_operator)):
+    """Operator-only debug endpoint showing dashboard cache state."""
     try:
         from backend.services.dashboard_loader import get_dashboard_claims_rotating
         claims = get_dashboard_claims_rotating(n=15, ttl_seconds=int(os.getenv("DASHBOARD_TTL", "300")))
         sample_id = str(uuid.uuid4())
         first_claim = claims[0]["claim"] if claims else ""
-        checksum = hashlib.sha1(
+        checksum = hashlib.sha256(
             "\n".join([r["claim"] for r in claims]).encode("utf-8", errors="ignore")
         ).hexdigest()
         return {
@@ -442,22 +463,33 @@ def dashboard_debug():
 
 @router.post("/api/explain-claim")
 @router.post("/explain-claim")
-async def explain_claim(request: dict):
-    """Generate an AI explanation for a dashboard claim."""
-    claim_text = request.get("claim", "")
-    verdict = request.get("verdict", "False")
+async def explain_claim(request: ExplainClaimRequest):
+    """Return a grounded explanation from stored investigation records without fabricating evidence."""
+    claim_text = request.claim.strip()
+    verdict = normalize_dashboard_verdict(request.verdict)
     logger.info(f"[API] POST /explain-claim - Claim: {claim_text[:50]} (verdict={verdict})")
     try:
-        from backend.agents.research_agent import ResearchAgent
-        agent = ResearchAgent()
-        result = await agent.generate_dashboard_explanation(claim_text, verdict)
+        claim_hash = hashlib.sha256(" ".join(claim_text.lower().split()).encode("utf-8")).hexdigest()
+        stored = db.get_claim_by_hash(claim_hash) if hasattr(db, "get_claim_by_hash") else None
+        if stored and stored.get("reasoning"):
+            return {
+                "explanation": stored.get("reasoning"),
+                "evidence_url": stored.get("source_url") or "",
+                "source": "stored_investigation",
+                "verdict": normalize_dashboard_verdict(stored.get("verdict") or verdict),
+            }
         return {
-            "explanation": result.get("explanation", "Explanation unavailable."),
-            "evidence_url": result.get("evidence_url", "")
+            "explanation": (
+                f"Recorded label is '{verdict}'. No live investigation dossier is stored for this entry yet; "
+                "submit it to /api/claims/verify for source-linked primary evidence retrieval."
+            ),
+            "evidence_url": "",
+            "source": "label_context_only",
+            "verdict": verdict,
         }
     except Exception as e:
-        logger.error(f"[API] Error generating explanation: {str(e)}")
-        return {"explanation": "Unable to generate explanation right now.", "evidence_url": ""}
+        logger.error(f"[API] Error generating explanation: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Explanation lookup failed")
 
 
 @router.get("/api/investigations")

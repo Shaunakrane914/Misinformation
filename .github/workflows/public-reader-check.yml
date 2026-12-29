@@ -7,123 +7,47 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           ref: d43693ba9f16dec8dba755734c8dd5b0a2bbeba3
           persist-credentials: false
-      - name: Public Aegis verification
+      - name: Compare served production assets with the tested revision
         run: |
           python3 -u - <<'PY'
-          import json, time, urllib.request, urllib.error, pathlib
-          api='https://misinformation-1ouh.onrender.com'
-          front='https://aegis-protocol-110.pages.dev'
-          def check(url,payload=None):
-              started=time.monotonic()
-              try:
-                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
-                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=115) as res:
-                      body=res.read(4000000)
-                      print(url,res.status,round(time.monotonic()-started,2))
-                      if url.startswith(front):
-                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
-                          return {}
-                      return json.loads(body)
-              except Exception as exc:
-                  print(url,type(exc).__name__,getattr(exc,'code',None))
-                  return {}
-          check(front+'/edition/missions.js')
-          check(api+'/api/healthz')
-          check(api+'/api/readyz')
-          doc=check(api+'/api/system/deployment-status')
-          print('status',doc.get('status'),doc.get('version'))
-          about='https://openai.com/about/'
-          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
-          for link in [about,isro]:
-              result=check(api+'/api/agent-reach/read',{'url':link,'max_chars':50000})
-              body=result.get('content') or result.get('markdown') or ''
-              print('reader',link,result.get('status'),result.get('failure_kind'),len(body), 'endpoint match',(result.get('transport') or {}).get('endpoint')==link)
-              print('attribution sentence', 'OpenAI is an AI research and deployment company.' in body, 'landing date', '2023' in body and 'August' in body)
-          data=check(api+'/api/claims/verify',{'claim_text':'OpenAI describes itself as an AI research and deployment company on its About page at '+about+'.'})
-          print('attribution',data.get('verification_status'), data.get('verdict'), 'matching passage', any(
-              row.get('url')==about and row.get('text')=='OpenAI is an AI research and deployment company.'
-              for row in data.get('supporting_evidence',[])))
-          if data.get('verification_status')!='SOURCE_ATTRIBUTION' or data.get('verdict')!='TRUE' or not any(
-              row.get('url')==about and row.get('text')=='OpenAI is an AI research and deployment company.'
-              for row in data.get('supporting_evidence',[])):
-              raise SystemExit('Deployed verifier has not demonstrated source attribution.')
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          for base in ['https://misinformation-1ouh.onrender.com','https://aegis-protocol-110.pages.dev']:
+              for asset in ['index.html','edition/missions.js','edition/app.js','edition/desk.js','edition/theatre.js','edition/report.js','submit.html','trending-agent.html','scout-agent.html','brandshield-agent.html','personal-watch-agent.html']:
+                  try:
+                      with urlopen(Request(base+'/'+asset,headers={'User-Agent':'Aegis-Release-Verification/1.0'}),timeout=25) as res:
+                          print(base, asset, res.status, 'matches',res.read(500000)==Path('frontend',asset).read_bytes())
+                  except Exception as exc:
+                      print(base,asset,type(exc).__name__,getattr(exc,'code',None))
           PY
-  dates:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Public Aegis verification
+      - name: Test the rendered reader and follow-up form
         run: |
+          pip install -q playwright
           python3 -u - <<'PY'
-          import json, time, urllib.request, urllib.error, pathlib
-          api='https://misinformation-1ouh.onrender.com'
-          front='https://aegis-protocol-110.pages.dev'
-          def check(url,payload=None):
-              started=time.monotonic()
-              try:
-                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
-                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=115) as res:
-                      body=res.read(4000000)
-                      print(url,res.status,round(time.monotonic()-started,2))
-                      if url.startswith(front):
-                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
-                          return {}
-                      return json.loads(body)
-              except Exception as exc:
-                  print(url,type(exc).__name__,getattr(exc,'code',None))
-                  return {}
-          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
-          for year in (2023,2022):
-              text=f"India's Chandrayaan-3 landed on the Moon on 23 August {year}."
-              row=check(api+'/api/claims/verify',{'claim_text':text,'source_url':isro})
-              links=(row.get('supporting_evidence') or []) + (row.get('refuting_evidence') or [])
-              print('date check',year,row.get('verification_status'),row.get('verdict'),
-                    'cites ISRO',any(r.get('url')==isro for r in links))
-          PY
-  specialists:
-    needs: dates
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - name: Public Aegis verification
-        run: |
-          python3 -u - <<'PY'
-          import json, time, urllib.request, urllib.error, pathlib
-          api='https://misinformation-1ouh.onrender.com'
-          front='https://aegis-protocol-110.pages.dev'
-          def check(url,payload=None):
-              started=time.monotonic()
-              try:
-                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
-                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=115) as res:
-                      body=res.read(4000000)
-                      print(url,res.status,round(time.monotonic()-started,2))
-                      if url.startswith(front):
-                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
-                          return {}
-                      return json.loads(body)
-              except Exception as exc:
-                  print(url,type(exc).__name__,getattr(exc,'code',None))
-                  return {}
-          isro='https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html'
-          for route,body in [
-              ('trending/scan',{'asset_name':"What's trending in India?",'mode':'discovery','query':"What's trending in India? past 7 days"}),
-              ('trending/scan',{'asset_name':'OpenAI','mode':'entity','query':'OpenAI past 7 days'}),
-              ('scout/analyze',{'ticker':'AAPL','query':'AAPL latest earnings release, investor relations and regulatory filings'}),
-              ('brandshield/scan',{'brand_name':'Samsung Galaxy S24','query':'Samsung Galaxy S24 consumer complaints and product safety notices'}),
-              ('personal/scan',{'name':'Virat Kohli','query':'Virat Kohli public statements and interviews'})]:
-              report=check(api+'/api/'+route,body).get('unified_report') or {}
-              answer=(report.get('processing_notes') or {}).get('task_answer') or {}
-              print('specialist',route,report.get('investigation_status'),answer.get('task_passages'),
-                    'linked observations',sum(bool(obs.get('evidence_id') and obs.get('passage_id')) for obs in answer.get('observations',[]) if isinstance(obs,dict)))
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(channel='chrome',headless=True)
+              page=browser.new_page()
+              page.on('pageerror',lambda error: print('UI error',str(error)[:140]))
+              page.on('response',lambda res: print('api',res.url.split('?')[0],res.status) if '/api/' in res.url else None)
+              page.goto('https://misinformation-1ouh.onrender.com/',wait_until='domcontentloaded',timeout=90000)
+              page.locator('#query').fill('https://openai.com/about/')
+              page.locator('button.go').click()
+              page.locator('#delegate').wait_for(timeout=75000)
+              page.locator('#delegate').click()
+              source=page.locator('#followSource').input_value()
+              text=page.locator('#followText').input_value()
+              print('prefill length',len(text),'source preserved',source=='https://openai.com/about/')
+              assert 5<=len(text)<=420 and source=='https://openai.com/about/'
+              page.locator('#followText').fill('OpenAI describes itself as an AI research and deployment company on its About page.')
+              page.locator('#followTask button.primary').click()
+              page.get_by_text('The supplied page contains this statement.',exact=True).first.wait_for(timeout=100000)
+              print('Verified matching statement on rendered page')
+              browser.close()
           PY

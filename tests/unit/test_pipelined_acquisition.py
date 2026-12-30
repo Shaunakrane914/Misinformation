@@ -498,3 +498,33 @@ def test_worker_merge_preserves_discovery_alias_arriving_during_read():
     result = run(world)
     captured = next(c for c in result.captures if c.canonical_url == first["url"])
     assert "hv_q_003" in captured.metadata.get("discovery_query_aliases", [])
+
+
+def test_planned_index_and_observed_disclosure_get_slots_amid_article_supply(monkeypatch):
+    from backend.services.agent_reach.source_planner import SourcePlanningEngine
+    from backend.services.research.planned_source_reads import planned_source_reads
+    from backend.services.research.research_profiles import get_research_profile
+
+    plan = SourcePlanningEngine().plan("AAPL latest earnings release, investor relations and regulatory filings",
+        entity="Apple (AAPL)", domain="financial", agent="scout", use_llm=False)
+    index = next(s.canonical_url for s in planned_source_reads(plan) if s.query_class == "issuer_documents")
+    release = "https://www.apple.com/newsroom/2026/10/quarter-results/"
+    world = build(articles=30, search_latency=0.01)
+    world.pages[index] = {"article": False, "latency": 0.12, "ok": True, "text": "Quarterly results directory " * 20}
+    world.pages[release] = {"latency": 0.01, "ok": True, "text": ARTICLE_TEXT.replace("Acme Corp", "Apple")}
+    original = world.read
+
+    def read(url, **kwargs):
+        result = original(url, **kwargs)
+        if url == index:
+            result["page_metadata"].update(content_scope="SITEMAP_INDEX",
+                observed_links=[{"url": release, "text": ""}])
+        return result
+
+    monkeypatch.setattr(world, "read", read)
+    result = HarvestingEngine(world).run(target="Apple (AAPL)", domain="financial", agent_name="scout",
+        profile="QUICK", controller="pipelined_v1", source_plan=plan)
+    urls = [url for url, *_ in world.reads]
+    assert index in urls and release in urls
+    assert len(urls) <= get_research_profile("QUICK").max_reads
+    assert any(item.canonical_url == release and item.content for item in result.captures)

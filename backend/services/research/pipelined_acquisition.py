@@ -292,6 +292,24 @@ class PipelinedAcquisition:
             item.metadata.pop("adaptive_read_deferral", None)
         return reason is None
 
+    def _planned_priority(self, lead):
+        # Route validated publisher indexes before speculative search hits.
+        # A child is still an unverified read opportunity. No score or
+        # evidence status changes and all reader/host/permission gates apply.
+        if self.domain not in {"financial", "trending"}:
+            return 3
+        if lead.metadata.get("planned_source_read"):
+            if self.domain == "financial" and lead.query_class == "issuer_documents":
+                return 0
+            return 2
+        if lead.metadata.get("observed_parent_id"):
+            if self.domain == "financial" and lead.query_class == "observed_issuer_document":
+                return 1
+            if (self.domain == "trending" and lead.query_class == "observed_publisher_article"
+                    and lead.metadata.get("harvest_temporal_priority") == 0):
+                return 1
+        return 3
+
     def _ranked(self, pending):
         h = self._h()
         if self.cfg.selector == "legacy_priority":
@@ -303,7 +321,10 @@ class PipelinedAcquisition:
             lead = row[0]
             host = h._host(lead.canonical_url)
             kind = discovery_kind(lead, h._is_index(lead))
-            return (self.allocation.priority(host, kind, lead.metadata.get("harvest_temporal_priority")),
+            route = self._planned_priority(lead)
+            observed_order = (h._read_priority(lead, self.target, self.domain, self.read_host_counts,
+                                              self.read_publisher_counts) if route == 1 else ())
+            return (route, observed_order, self.allocation.priority(host, kind, lead.metadata.get("harvest_temporal_priority")),
                     {"MAIN_FEED": 0, "SEARCH": 1, "SITEMAP": 2}.get(kind, 3), -row[1], lead.id)
         scored.sort(key=priority)
         return scored
@@ -327,6 +348,8 @@ class PipelinedAcquisition:
         for item, score, components in ranked:
             if not self._selectable(item):
                 continue
+            if self._planned_priority(item) < 3:
+                return item, score, components
             if score is not None and score < READ_FLOOR and self._discovery_can_still_help():
                 self.stats["reads_held_for_better_supply"] += 1
                 return None, None, None
@@ -347,6 +370,9 @@ class PipelinedAcquisition:
                and not self.stop_reason):
             if self.inflight_advice is not None and self._remaining_read_slots() <= 1:
                 break  # one remaining opportunity for the bounded suggested search
+            if self._remaining_read_slots() <= 1 and any(
+                    self._planned_priority(parent) in {0, 2} for parent, _ in self.inflight_read.values()):
+                break  # retain one opportunity for a link from a pending index
             item, score, components = self._next_read()
             if item is None:
                 if not self.inflight_read and not self._discovery_can_still_help():

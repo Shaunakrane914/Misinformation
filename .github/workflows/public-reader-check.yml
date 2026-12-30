@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  feeds:
+  selection:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -30,14 +30,30 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          import re
-          for url in ['https://arstechnica.com/tag/openai/feed/','https://www.theverge.com/rss/openai/index.xml','https://the-decoder.com/tag/openai/feed/','https://www.techradar.com/feeds/tag/openai','https://venturebeat.com/tag/openai/feed/','https://www.macrumors.com/guide/openai/feed/','https://siliconangle.com/tag/openai/feed/','https://www.theverge.com/rss/index.xml']:
-              row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':20000})
-              page=row.get('page_metadata') or {}
-              links=page.get('observed_links') or []
-              hits=[x for x in links if 'openai' in (x.get('text','')+' '+x.get('url','')).lower()]
-              print('RESULT',url,row.get('status'),row.get('failure_kind'),page.get('content_scope'),len(links),len(hits),[(x.get('text','')[:40],x.get('published')) for x in hits[:2]])
-              if hits:
-                  child=check(api+'/api/agent-reach/read',{'url':hits[0]['url'],'max_chars':20000})
-                  p=child.get('page_metadata') or {}
-                  print('PROOF',hits[0]['url'],child.get('status'),p.get("body_kind"),p.get('published'),len(child.get('content','')),str(child.get('content','')).lower().count('openai'))
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              tr=r.get('retrieval_trace') or {}
+              seeds={row['candidate_id'] for row in tr.get('planned_source_reads',[])}
+              print('TRACE',seeds)
+              for row in tr.get('candidate_selection_audit') or []:
+                  if row.get('candidate_id') in seeds:print('SEED',row)
+              for row in tr.get('acquisition_attempts') or []:
+                  print("ATTEMPT",row.get('url','')[:130],row.get("status"),row.get("failure_kind"))
+              for row in (tr.get('source_plan') or {}).get("actions",[]):
+                  if row.get('operation')=='read':print('PLAN',row.get('query'),row.get('action_id'))
+              print("TRACE",str(tr.get('acquisition_metrics'))[:400])
+              return bool(obs)
+          investigate("trend","OpenAI")
+          investigate("stock","AAPL")

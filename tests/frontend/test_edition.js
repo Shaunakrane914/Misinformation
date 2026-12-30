@@ -105,6 +105,18 @@ async function run() {
   assert.equal(safeUrl('javascript:alert(1)'), '');
   assert.equal(safeUrl('https://example:secret@example.org/'), '');
   assert.equal(safeUrl('https://example.org'), 'https://example.org/');
+
+  const fe = (name) => fs.readFileSync(path.join(__dirname, '../../frontend', name), 'utf8');
+  const indexHtml = fe('index.html');
+  assert(!indexHtml.includes('Signal or noise?'), 'index.html should use clear onboarding copy');
+  const researchHtml = fe('research-agent.html');
+  assert(researchHtml.includes('/api/agent-reach/read'), 'research-agent.html must expose live Source Reader');
+  assert(researchHtml.includes('aegis_pending_source_url'), 'research-agent.html must pass source URL handoff');
+  const submitHtml = fe('submit.html');
+  assert(submitHtml.includes('aegis_pending_source_url'), 'submit.html must consume source URL handoff');
+  assert(!submitHtml.includes('stable microscopic wormholes'), 'submit.html presets must be real verifiable claims');
+  const appJs = fe('edition/app.js');
+  assert(!appJs.includes('consumer complaints and product safety notices'), 'BrandShield entity scans must not over-constrain explicit tasks');
   console.log('Edition projection, attribution and related coverage checks passed.');
 }
 run().catch((error) => {

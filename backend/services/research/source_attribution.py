@@ -2,11 +2,30 @@
 from datetime import datetime
 import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from backend.infrastructure.acquisition.network.budget import acquisition_deadline
 
 _LINK = re.compile(r'https?://[^\s<>"\x27]+', re.I)
+_TRACKING_PARAMS = frozenset({
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
+    "fbclid", "gclid", "mc_cid", "mc_eid",
+})
+
+
+def _strip_tracking_query(url):
+    if not url:
+        return url
+    try:
+        parsed = urlsplit(url)
+        if not parsed.query:
+            return url
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        if pairs and all(k.lower() in _TRACKING_PARAMS for k, _ in pairs):
+            return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", parsed.fragment))
+    except ValueError:
+        pass
+    return url
 _DESCRIPTION = re.compile(
     r'(?P<name>[a-z][a-z0-9-]{1,62}) describes itself as (?P<description>[^.!?\n]{8,220}?)'
     r'(?: on its about page)?(?: at)?[.?! ]*', re.I)
@@ -30,6 +49,7 @@ def split_source(text, explicit=None):
 def check_description(text, url):
     if not url:
         return None
+    url = _strip_tracking_query(url)
     match = _DESCRIPTION.fullmatch(" ".join(text.split()))
     if not match:
         return None
@@ -101,7 +121,7 @@ def check_landing_date(claim, source_url):
         return None
     subject = match["mission"].casefold().replace(" ", "-")
     expected = _calendar_date(match["date"])
-    url = source_url or _MISSION_RECORDS.get(subject)
+    url = _strip_tracking_query(source_url) or _MISSION_RECORDS.get(subject)
     if not expected or not url:
         return None
     try:

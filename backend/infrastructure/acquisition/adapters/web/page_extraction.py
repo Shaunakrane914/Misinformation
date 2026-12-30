@@ -183,9 +183,12 @@ def extract_readable_page(soup) -> dict:
     # Some legitimately accessible static pages expose the complete article
     # body in JSON-LD but only a short DOM shell. A description/headline never
     # substitutes for body text. Ambiguous distinct declarations are not used.
+    declared_article = any(node.get("@type") in _ARTICLE_TYPES for node in declarations)
+    prelim_quality = _body_quality(root, text, scope, declared_article=declared_article)
     bodies = list(dict.fromkeys(node["articleBody"] for node in declarations if node.get("articleBody")))
-    if (len(bodies) == 1 and len(text.split()) < 80
-            and len(bodies[0].split()) >= 40 and len(bodies[0].split()) > len(text.split()) * 2):
+    if (len(bodies) == 1 and len(bodies[0].split()) >= 40
+            and ((len(text.split()) < 80 and len(bodies[0].split()) > len(text.split()) * 2)
+                 or (scope == "body_fallback" and prelim_quality["body_kind"] == "UNCLASSIFIED_PAGE"))):
         body = BeautifulSoup(bodies[0], _BS_PARSER)
         for hidden in body.select("script, style, noscript, template"):
             hidden.decompose()
@@ -574,6 +577,34 @@ def _publication_observations(soup, declarations):
                         observations.append({'value': day, 'source': 'HTML_ARTICLE_HEADER:article-date'})
                     except ValueError:
                         pass
+    if not observations:
+        articles = soup.find_all('article', limit=3)
+        if len(articles) == 1 and len(articles[0].find_all('p')) >= 2:
+            times = [
+                t for t in articles[0].find_all('time', limit=8)
+                if t.get('datetime') and not t.find_parent(('aside', 'footer', 'nav'))
+                and re.match(r'^20\d\d-\d{2}-\d{2}', str(t.get('datetime')).strip())
+            ]
+            if len(times) == 1:
+                observations.append({'value': str(times[0]['datetime']).strip()[:100], 'source': 'HTML_ARTICLE_TIME:datetime'})
+    if not observations:
+        next_dates = set()
+        for script in soup.find_all('script', limit=40):
+            if str(script.get('type') or '').lower() == 'application/ld+json':
+                continue
+            raw_script = script.string or script.get_text() or ''
+            if 'publicationDateText' not in raw_script:
+                continue
+            for m in re.finditer(
+                r'\\?"publicationDateText\\?"\s*:\s*\\?"([A-Z][a-z]+ \d{1,2}, 20\d\d)\\?"\s*,\s*\\?"pageType\\?"\s*:\s*\\?"Article\\?"',
+                raw_script,
+            ):
+                try:
+                    next_dates.add(datetime.strptime(m.group(1), '%B %d, %Y').date().isoformat())
+                except ValueError:
+                    pass
+        if len(next_dates) == 1:
+            observations.append({'value': next(iter(next_dates)), 'source': 'HTML_NEXT_DATA:publicationDateText'})
     return observations[:12]
 
 

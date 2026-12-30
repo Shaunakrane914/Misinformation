@@ -425,11 +425,10 @@
       const rawAliases = document.getElementById('profileAliases').value.trim();
       const category = document.getElementById('profileCategory').value;
 
+      const stmtVal = document.getElementById('statementInput').value.trim();
       const payload = {
         name: name,
-        query: document.getElementById('statementInput').value.trim()
-          ? name + ' public statement "' + document.getElementById('statementInput').value.trim() + '"'
-          : name + ' public statements and interviews',
+        ...(stmtVal ? { query: name + ' public statement "' + stmtVal + '"' } : {}),
         category: category,
         official_handles: twitterHandle ? { twitter: twitterHandle } : {},
         aliases: rawAliases ? rawAliases.split(',').map(s => s.trim()).filter(Boolean) : []

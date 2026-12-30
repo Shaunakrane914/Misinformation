@@ -200,8 +200,8 @@ const trendingQuery = q => /\b(?:past|last)\s+\w+\s+(?:days?|hours?)\b/i.test(q)
 const specialists = {
   topic: ['/api/trending/scan', (q) => ({ asset_name: q, query: trendingQuery(q), category: 'general', mode: 'auto' })],
   company: ['/api/scout/analyze', (q) => ({ ticker: q, query: q + ' latest earnings release, investor relations and regulatory filings' })],
-  brand: ['/api/brandshield/scan', (q) => ({ brand_name: q, query: q + ' consumer complaints and product safety notices' })],
-  person: ['/api/personal/scan', (q) => ({ name: q, query: q + ' public statements and interviews' })],
+  brand: ['/api/brandshield/scan', (q) => ({ brand_name: q })],
+  person: ['/api/personal/scan', (q) => ({ name: q })],
 };
 function home() {
   transition++;

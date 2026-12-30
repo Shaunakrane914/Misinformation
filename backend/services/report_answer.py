@@ -19,17 +19,33 @@ def build_answer(report, data):
         gaps += ["Reconcile the requested fiscal period, currency, units and actual results versus guidance with the original filing."]
         action = "Open the cited issuer disclosure and compare the exact reporting period and units before relying on a financial amount."
     elif report.agent == "brandshield":
-        selected = [p for p in relevant if p.get("content_role") in {"UNVERIFIED_ALLEGATION", "REPORTED_INCIDENT", "REPORTED_ENFORCEMENT", "DISPUTED_CLAIM", "SAFETY_WARNING", "CUSTOMER_COMPLAINT"}]
+        selected = [p for p in relevant if p.get("content_role") in {"UNVERIFIED_ALLEGATION", "REPORTED_INCIDENT", "REPORTED_ENFORCEMENT", "DISPUTED_CLAIM", "SAFETY_WARNING", "CUSTOMER_COMPLAINT", "PRODUCT_SAFETY_REPORT"}]
         summary = f"{len(selected)} cited incident/allegation passage(s). Reporting is attributed; an allegation is not a confirmed outcome or an active campaign."
         gaps += ["Primary incident confirmation, affected product/domain and case outcome require review."]
         action = "Check the named incident against its original agency/manufacturer notice; preserve allegation, denial and case-stage qualifications."
     elif report.agent == "personal_watch":
-        selected = [p for p in relevant if p.get("content_role") == "PUBLIC_STATEMENT" and p.get("attribution") != "SOURCE_ASSERTION"]
-        original = sum(p.get("evidence_id") in primary_ids for p in selected)
-        summary = f"{len(selected)} attributed statement passage(s), {original} from classified primary sources. Reported quotations remain distinct from original statements; identity is not authenticated."
+        import re
+        from backend.services.research.specialist_planning import _explicit_tasks
+        target_name = str(data.get("target") or (data.get("vip_profile") or {}).get("name") or "")
+        explicit = _explicit_tasks(report.query or "", target_name, True)
+        statement_passages = [p for p in relevant if p.get("content_role") == "PUBLIC_STATEMENT" and p.get("attribution") != "SOURCE_ASSERTION"]
+        incident_roles = {"UNVERIFIED_ALLEGATION", "REPORTED_INCIDENT", "REPORTED_ENFORCEMENT", "DISPUTED_CLAIM", "SAFETY_WARNING"}
+        incident_passages = [p for p in relevant if p.get("content_role") in incident_roles]
+        statement_only = explicit == ["PUBLIC_STATEMENT"]
+        selected = statement_passages if statement_only else (
+            statement_passages + [p for p in incident_passages if p not in statement_passages]
+        )
+        original = sum(p.get("evidence_id") in primary_ids for p in statement_passages)
+        if incident_passages and not statement_only:
+            summary = (
+                f"{len(statement_passages)} attributed statement passage(s) ({original} primary) and "
+                f"{len(incident_passages)} cited identity/impersonation report passage(s). "
+                "Reported quotations and abuse allegations remain distinct from authenticated primary identity."
+            )
+        else:
+            summary = f"{len(statement_passages)} attributed statement passage(s), {original} from classified primary sources. Reported quotations remain distinct from original statements; identity is not authenticated."
         gaps += ["A statement's publication date may differ from its event date."]
         action = "Compare the exact suspect quotation or account with the original transcript/recording; a name-only search does not verify a deception claim."
-        import re
         if re.search(r"\b(?:false|fake|fabricated|misattributed)\s+(?:quotes?|statements?)\b|did not say", report.query or "", re.I):
             selected = []
             summary = "Exact-claim verification is unresolved. Ordinary interviews or attributed statements do not establish whether the disputed words were authentic."

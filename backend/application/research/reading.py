@@ -79,6 +79,8 @@ class DeepReadingStage:
                    and item.acquired_id and item.acquisition_attempt_id]
         pending = [item for item in ranked.ranked if item not in carried
                    and item.canonical_url not in {source.canonical_url for source in carried}]
+        from backend.services.research.source_registry import source_registry
+        pending.sort(key=lambda item: not source_registry.body_decision(item.canonical_url or "")["eligible"])
         if request.domain == "financial":
             from backend.services.research.content_roles import matches_objective
             pending.sort(key=lambda item: not matches_objective(item.title, "financial"))

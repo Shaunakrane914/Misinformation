@@ -544,7 +544,8 @@ class StandardChannelHandlers:
             # credentials, and the shared HTTP/deadline cap includes this call.
             observed = begin_search("bing-news-rss")
             try:
-                endpoint = "https://www.bing.com/news/search?q=" + urllib.parse.quote_plus(query.strip()) + "&format=rss"
+                bing_q = re.sub(r"\s+", " ", re.sub(r'["“”]+|\bOR\b', " ", query)).strip()
+                endpoint = "https://www.bing.com/news/search?q=" + urllib.parse.quote_plus(bing_q or query.strip()) + "&format=rss"
                 result = self.router.executor.execute_rss_read(endpoint, limit=limit)
                 observed.update(response_received=True, status="NO_RESULTS",
                     http_status=(result.get("transport") or {}).get("http_status"), candidate_count=len(result.get("items", [])))

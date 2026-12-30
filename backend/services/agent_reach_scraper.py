@@ -331,49 +331,62 @@ class AgentReachScraper:
         """
         results: List[Dict[str, Any]] = []
         clean_q = query.strip()
-        try:
-            feed_url = f"https://news.google.com/rss/search?q={urllib.parse.quote_plus(clean_q)}&hl=en-US&gl=US&ceid=US:en"
-            feed = self._read_feed(feed_url)
-            for entry in feed.get("entries", [])[:limit]:
-                source_title = None
-                source = entry.get("source")
-                if isinstance(source, dict):
-                    source_title = source.get("title")
-                    
-                results.append({
-                    "platform": "News RSS",
-                    "title": entry.get("title", ""),
-                    "source": source_title or "News Wire",
-                    "url": entry.get("link", ""),
-                    "published": entry.get("published", ""),
-                    "snippet": entry.get("title", ""),
-                    "content": f"{entry.get('title', '')} ({source_title or 'News Wire'})"
-                })
-        except Exception as e:
-            logger.debug(f"[AgentReach] News search failed: {e}")
+        bing_q = re.sub(r"\s+", " ", re.sub(r'["“”]+|\bOR\b', " ", clean_q)).strip() or clean_q
 
-        # Bing News RSS Fallback
+        # 1. Bing News RSS first (provides unwrapped publisher article URLs)
+        try:
+            b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus(bing_q)}&format=rss"
+            feed = self._read_feed(b_url)
+            for entry in feed.get("entries", [])[:limit]:
+                title = entry.get("title", "")
+                raw_link = entry.get("link", "")
+                link = raw_link
+                if "bing.com/news/apiclick.aspx" in raw_link:
+                    unwrapped = urllib.parse.parse_qs(urllib.parse.urlsplit(raw_link).query).get("url", [])
+                    if unwrapped and unwrapped[0].startswith(("http://", "https://")):
+                        link = unwrapped[0]
+                summary_html = entry.get("summary", "")
+                summary_text = BeautifulSoup(summary_html, "html.parser").get_text(" ", strip=True) if summary_html else ""
+                if link and not any(r.get("url") == link for r in results):
+                    results.append({
+                        "platform": "News RSS",
+                        "title": title,
+                        "source": "Global Wire",
+                        "url": link,
+                        "published": entry.get("published", ""),
+                        "snippet": summary_text[:280] or title,
+                        "content": f"{title}\n{summary_text[:300]}".strip(),
+                    })
+                    if len(results) >= limit:
+                        break
+        except Exception as b_err:
+            logger.debug(f"[AgentReach] Bing News search failed: {b_err}")
+
+        # 2. Google News RSS secondary fallback
         if len(results) < limit:
             try:
-                b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote_plus(clean_q)}&format=rss"
-                feed = self._read_feed(b_url)
+                feed_url = f"https://news.google.com/rss/search?q={urllib.parse.quote_plus(clean_q)}&hl=en-US&gl=US&ceid=US:en"
+                feed = self._read_feed(feed_url)
                 for entry in feed.get("entries", [])[:limit]:
-                    title = entry.get("title", "")
+                    source_title = None
+                    source = entry.get("source")
+                    if isinstance(source, dict):
+                        source_title = source.get("title")
                     link = entry.get("link", "")
-                    if not any(r.get("url") == link for r in results):
+                    if link and not any(r.get("url") == link for r in results):
                         results.append({
                             "platform": "News RSS",
-                            "title": title,
-                            "source": "Global Wire",
+                            "title": entry.get("title", ""),
+                            "source": source_title or "News Wire",
                             "url": link,
                             "published": entry.get("published", ""),
-                            "snippet": title,
-                            "content": f"{title} (Global Wire)"
+                            "snippet": entry.get("title", ""),
+                            "content": f"{entry.get('title', '')} ({source_title or 'News Wire'})",
                         })
                         if len(results) >= limit:
                             break
-            except Exception as b_err:
-                logger.debug(f"[AgentReach] Bing News fallback failed: {b_err}")
+            except Exception as e:
+                logger.debug(f"[AgentReach] Google News fallback failed: {e}")
 
         return results[:limit]
 

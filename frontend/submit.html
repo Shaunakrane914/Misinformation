@@ -234,17 +234,17 @@
         <!-- Presets -->
         <div class="preset-chips">
           <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-dim);">EXAMPLE CLAIMS:</span>
-          <button type="button" class="preset-chip" onclick="setClaimPreset('WHO declares new airborne pandemic strain requiring global lockdowns in October 2026.')">
-            WHO Pandemic Claim
+          <button type="button" class="preset-chip" onclick="setClaimPreset('Did India\'s Chandrayaan-3 land on the Moon on 23 August 2023? Show me the original ISRO source.')">
+            Chandrayaan-3 Landing (2023)
           </button>
-          <button type="button" class="preset-chip" onclick="setClaimPreset('Tesla announces acquisition of lithium mining company for $12B cash.')">
-            Tesla Acquisition Rumor
+          <button type="button" class="preset-chip" onclick="setClaimPreset('India\'s Chandrayaan-3 landed on the Moon on 23 August 2022.')">
+            Chandrayaan-3 Wrong Year (2022)
           </button>
-          <button type="button" class="preset-chip" onclick="setClaimPreset('Central bank issues emergency memo freezing consumer retail withdrawals.')">
-            Bank Liquidity Freeze
+          <button type="button" class="preset-chip" onclick="setClaimPreset('OpenAI describes itself as an AI research and deployment company on its About page at https://openai.com/about/.')">
+            OpenAI About Attribution
           </button>
-          <button type="button" class="preset-chip" onclick="setClaimPreset('Scientists at CERN confirm observation of stable microscopic wormholes.')">
-            Physics Discovery Claim
+          <button type="button" class="preset-chip" onclick="setClaimPreset(' Chandrayaan-3 soft-landed at the lunar south polar region on August 23, 2023.', 'https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html')">
+            Claim + Direct ISRO URL
           </button>
         </div>
 
@@ -453,27 +453,37 @@
       });
     }
 
-    function setClaimPreset(text) {
+    function setClaimPreset(text, url = '') {
       if (claimInput) {
-        claimInput.value = text;
+        claimInput.value = text.trim();
         claimInput.focus();
-        if (charCounter) charCounter.textContent = `${text.length} / 1000`;
+        if (charCounter) charCounter.textContent = `${claimInput.value.length} / 1000`;
       }
+      const srcInput = document.getElementById('sourceUrl');
+      if (srcInput) srcInput.value = url || '';
     }
 
     // Support URL param prefill: ?q=... or ?claim=...
     document.addEventListener('DOMContentLoaded', () => {
       const urlParams = new URLSearchParams(window.location.search);
       let pendingClaim = '';
+      let pendingSourceUrl = '';
       try {
         pendingClaim = sessionStorage.getItem('aegis_pending_claim') || '';
         sessionStorage.removeItem('aegis_pending_claim');
+        pendingSourceUrl = sessionStorage.getItem('aegis_pending_source_url') || '';
+        sessionStorage.removeItem('aegis_pending_source_url');
       } catch (_) { /* Storage can be disabled; URL prefill still works. */ }
       const initialQuery = pendingClaim || urlParams.get('q') || urlParams.get('claim');
       if (initialQuery && claimInput) {
         claimInput.value = initialQuery;
         if (charCounter) charCounter.textContent = `${initialQuery.length} / 1000`;
           claimInput.focus({preventScroll:true});
+      }
+      const initialUrl = pendingSourceUrl || urlParams.get('url') || urlParams.get('source_url');
+      const srcInput = document.getElementById('sourceUrl');
+      if (initialUrl && srcInput && safeEvidenceUrl(initialUrl)) {
+        srcInput.value = initialUrl;
       }
     });
 

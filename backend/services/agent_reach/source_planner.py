@@ -52,6 +52,7 @@ PUBLISHER_FEEDS = {
     "verge": "https://www.theverge.com/rss/index.xml",
     "techcrunch": "https://techcrunch.com/feed/",
     "bbc_world": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "bbc_india": "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml",
     "bbc_business": "https://feeds.bbci.co.uk/news/business/rss.xml",
     "bbc_technology": "https://feeds.bbci.co.uk/news/technology/rss.xml",
     "cnn_top": "http://rss.cnn.com/rss/cnn_topstories.rss",
@@ -62,6 +63,8 @@ PUBLISHER_FEEDS = {
     "timesofindia": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
     "hindustantimes": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
     "indiatoday": "https://www.indiatoday.in/rss/home",
+    "firstpost_india": "https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml",
+    "news18_india": "https://www.news18.com/commonfeeds/v1/eng/rss/india.xml",
 }
 
 # Original issuer indexes, not frozen quarterly answers. Child URLs must be
@@ -497,14 +500,36 @@ class SourcePlanningEngine:
             return [direct] if direct.channel in allowed else []
 
         target = entity or claim
+        recency_stripped = re.sub(
+            r"\s+(?:past|last)\s+(?:\d+|one|two|three|four|five|six|seven)\s+(?:hours?|days?)\s*$",
+            "",
+            claim,
+            flags=re.I,
+        ).strip()
+        is_trending_agent = agent.lower() in {"trending", "trending_agent"}
+        discovery_scope = ""
+        if is_trending_agent:
+            disc_match = re.fullmatch(
+                r"(?:what(?:'s| is)\s+)?(?:trending|latest news|top stories)(?:\s+in\s+(.+?))?[?.!]*",
+                recency_stripped or target,
+                re.I,
+            )
+            if disc_match:
+                discovery_scope = (disc_match.group(1) or "India").strip(" ?.!\"'")
+                target = discovery_scope
+        effective_claim = (
+            f"{discovery_scope} latest news"
+            if discovery_scope
+            else (recency_stripped if is_trending_agent and recency_stripped else claim)
+        )
         # Keep the factual proposition intact (including negation, quotations
         # and dates) without repeating it or adding a paragraph of agent intent.
-        entity_only = not claim or claim.strip().casefold() == target.strip().casefold()
+        entity_only = not effective_claim or effective_claim.strip().casefold() == target.strip().casefold()
         if entity_only:
             # A ticker alias is useful for quotes/cashtags, not every issuer
             # disclosure search. Never alter literal propositions or quotes.
             target = re.sub(r"\s*\([A-Z0-9.^-]{1,20}\)\s*", " ", target).strip()
-        query_base = claim if claim and not entity_only else target
+        query_base = effective_claim if effective_claim and not entity_only else target
         from backend.services.research.source_quality import VERIFIED_CORPORATE_DOMAINS
         registry_key = re.sub(r"[^a-z0-9]", "", re.sub(r"\([^)]*\)", "", target).lower())
         # Legal names, exchange symbols and short names can label the same
@@ -593,11 +618,11 @@ class SourcePlanningEngine:
                 actions.append(self._action(2, "web", "search", probe_query, "contradiction_probe", "SEARCH_INDEX_DISCOVERY", 3, "Probe for spokesperson denials of fabricated statements or deepfakes."))
         else:
             actions.extend([
-                self._action(1, "web", "search", f"{claim} official source", "primary_discovery", "SEARCH_INDEX_DISCOVERY", 1, "Find an authoritative or original source first.", True),
-                self._action(1, "news", "search", f"{claim} latest independent reporting", "independent_reporting", "SYNDICATED_SUMMARY", 2, "Find current independent reporting."),
+                self._action(1, "web", "search", f"{query_base} official source", "primary_discovery", "SEARCH_INDEX_DISCOVERY", 1, "Find an authoritative or original source first.", True),
+                self._action(1, "news", "search", f"{query_base} latest independent reporting", "independent_reporting", "SYNDICATED_SUMMARY", 2, "Find current independent reporting."),
             ])
-            if include_contradiction_probe:
-                actions.append(self._action(2, "web", "search", f"{target} debunked false rumor {claim}", "contradiction_probe", "SEARCH_INDEX_DISCOVERY", 3, "Probe for explicit debunking or contradiction."))
+            if include_contradiction_probe and not discovery_scope:
+                actions.append(self._action(2, "web", "search", f"{target} debunked false rumor {query_base}", "contradiction_probe", "SEARCH_INDEX_DISCOVERY", 3, "Probe for explicit debunking or contradiction."))
             actions.append(
                 self._action(2, "reddit", "search", query_base, "community_discussion", "SYNDICATED_OR_INDEXED", 4, "Collect public discussion as contextual, non-authoritative evidence.", limitations=["Direct comments are not guaranteed."])
             )
@@ -615,7 +640,7 @@ class SourcePlanningEngine:
                 if "expanded_sources" in allowed:
                     actions.append(self._action(1, "expanded_sources", "search", f"factcheck|{claim}", "accredited_fact_checkers", "DIRECT_METADATA", 1, "Search accredited fact-checking repositories and feeds.", True))
             if "expanded_sources" in allowed:
-                actions.append(self._action(2, "expanded_sources", "search", f"news_wires|{claim}", "major_news_channels", "SYNDICATED_SUMMARY", 2, "Scrape accredited global and Indian news channels.", True))
+                actions.append(self._action(2, "expanded_sources", "search", f"news_wires|{query_base}", "major_news_channels", "SYNDICATED_SUMMARY", 2, "Scrape accredited global and Indian news channels.", True))
 
         # Cross-reference claim against fact-checking databases if explicitly allowed
         if "fact_check" in allowed and explicitly_allowed and not any(a.channel == "fact_check" for a in actions):
@@ -636,7 +661,7 @@ class SourcePlanningEngine:
                 ))
         # Agent objectives adjust priority, not the capability truth contract.
         if agent.lower() in {"trending", "trending_agent"}:
-            actions.append(self._action(2, "twitter", "search", claim, "trend_signal", "PROFILE_STATUS_OR_INDEX", 3, "Look for concrete public status URLs and recency signals.", limitations=["Profile metadata and index snippets are not tweet bodies."]))
+            actions.append(self._action(2, "twitter", "search", query_base, "trend_signal", "PROFILE_STATUS_OR_INDEX", 3, "Look for concrete public status URLs and recency signals.", limitations=["Profile metadata and index snippets are not tweet bodies."]))
             if os.getenv("AEGIS_LOCAL_ZERO_AUTH_SOCIAL", "false").strip().lower() in {"1", "true", "yes"}:
                 if "reddit" in allowed and not any(a.channel == "reddit" for a in actions):
                     actions.append(self._action(2, "reddit", "search", query_base, "community_discussion", "SYNDICATED_OR_INDEXED", 4, "Collect public Reddit discussion leads without treating them as verified facts.", limitations=["Indexed feed leads do not include full thread comments."]))
@@ -649,11 +674,13 @@ class SourcePlanningEngine:
                           'PRODUCT_SAFETY': 'product safety recall', 'BRAND_ABUSE': 'scam warning'}
             requested = _explicit_tasks(claim, target, False)
             if entity_only:
+                actions.insert(0, self._action(1, "web", "search", f'"{target}" complaints OR defect OR recall',
+                    "brand_risk", "SEARCH_INDEX_DISCOVERY", 0, "Locate reported consumer complaints, product defects, and safety notices."))
                 actions.insert(0, self._action(1, "web", "search", f'"{target}" counterfeit',
                     "brand_risk", "SEARCH_INDEX_DISCOVERY", 0, "Find concrete suspect listings before generic company material."))
                 actions.insert(0, self._action(1, "web", "search", f'"{target}" impersonation',
                     "brand_abuse_reporting", "SEARCH_INDEX_DISCOVERY", 0, "Find attributable reports of brand abuse; keyword matches alone are not threats."))
-                for term in ("phishing", "counterfeit"):
+                for term in ("consumer complaints", "phishing", "counterfeit"):
                     actions.insert(0, self._action(1, "news", "search", f'"{target}" {term}',
                         "brand_abuse_reporting", "SYNDICATED_SUMMARY", 0,
                         "Discover attributable abuse reporting rather than generic stock or product headlines."))
@@ -693,7 +720,7 @@ class SourcePlanningEngine:
                 actions.insert(0, self._action(1, "web", "search", f'"{target}" statement interview',
                     "public_statement_discovery", "SEARCH_INDEX_DISCOVERY", 0,
                     "Locate attributable public statements for any subject, not just catalog-listed feed authors."))
-                actions.insert(0, self._action(1, "news", "search", f'"{target}" statement',
+                actions.insert(0, self._action(1, "news", "search", f'"{target}" statement interview',
                     "public_statement_discovery", "SYNDICATED_SUMMARY", 0, "Locate recent news reporting on public statements."))
             else:
                 actions.insert(0, self._action(1, "web", "search", f'"{target}" impersonation scam', "personal_watch", "SEARCH_INDEX_DISCOVERY", 0, "Locate public identity-abuse reporting; exclude private data."))
@@ -702,25 +729,38 @@ class SourcePlanningEngine:
                     "public_statement_discovery", "SEARCH_INDEX_DISCOVERY", 0,
                     "Locate attributable public statements for any subject, not just catalog-listed feed authors."))
             if entity_only:
-                for term in ("impersonation", "deepfake"):
+                for term in ("statement interview", "impersonation", "deepfake"):
                     actions.insert(0, self._action(1, "news", "search", f'"{target}" {term}',
-                        "identity_abuse_reporting", "SYNDICATED_SUMMARY", 0,
-                        "Discover specific public abuse reports before generic news; read the original separately."))
+                        "identity_abuse_reporting" if term != "statement interview" else "public_statement_discovery",
+                        "SYNDICATED_SUMMARY", 0,
+                        "Discover specific public abuse reports and attributed statements before generic news; read the original separately."))
 
         # Complement uncertain general search with original publisher feeds.
         # This registry routes by resolved issuer identity, not benchmark input.
         # A recency filter is not a new subject. Preserve it for qualification,
         # but use the underlying subject to look up validated discovery feeds.
         topic = agent.lower() in {"trending", "trending_agent"}
-        subject = re.sub(r"\s+(?:past|last)\s+(?:\d+|one|two|three|four|five|six|seven)\s+(?:hours?|days?)\s*$",
-                         "", claim, flags=re.I).strip()
-        if topic and "rss" in allowed and re.fullmatch(
-                r"(?:what(?:'s| is) )?(?:trending|latest news|top stories) in india[?]?", subject, re.I):
-            for key in ("indianexpress", "thehindu"):
-                actions.insert(0, self._action(1, "rss", "read", PUBLISHER_FEEDS[key],
-                    "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
+        subject = recency_stripped
+        if topic and "rss" in allowed:
+            if discovery_scope.casefold() == "india" or re.fullmatch(
+                    r"(?:what(?:'s| is) )?(?:trending|latest news|top stories) in india[?]?", subject, re.I):
+                actions.insert(0, self._action(1, "rss", "read", PUBLISHER_FEEDS["indianexpress"],
+                    "specialist_topic_reporting", "SYNDICATED_SUMMARY", 1,
                     "Find regional coverage. Check the date and read each original article separately."))
-        feed_subject = entity_only or (topic and subject.casefold() == target.strip().casefold())
+                for key in ("firstpost_india", "bbc_india", "thehindu"):
+                    actions.insert(0, self._action(1, "rss", "read", PUBLISHER_FEEDS[key],
+                        "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
+                        "Find regional coverage. Check the date and read each original article separately."))
+            elif discovery_scope.casefold() in {"ai", "artificial intelligence", "tech", "technology"}:
+                for key in ("bbc_technology", "verge", "openai"):
+                    actions.insert(0, self._action(1, "rss", "read", PUBLISHER_FEEDS[key],
+                        "specialist_topic_reporting", "SYNDICATED_SUMMARY", 0,
+                        "Find technology and AI coverage. Check the date and read each original article separately."))
+        feed_subject = (
+            entity_only
+            or (topic and subject.casefold() == target.strip().casefold())
+            or agent.lower() in {"scout", "scout_agent"}
+        )
         feed = PUBLISHER_FEEDS.get(registry_key)
         if feed and feed_subject and "rss" in allowed and agent.lower() not in {"brandshield", "brandshield_agent", "personal", "personal_watch", "personal_watch_agent"}:
             actions.insert(0, self._action(

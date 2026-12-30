@@ -10,8 +10,11 @@ from backend.schemas.evidence_inspection import METADATA_DEPTHS
 from backend.infrastructure.acquisition.adapters.web.page_extraction import recovered_span_allowed
 
 
+_QUOTE_UNIT = r'(?:["“][^"”\n]{8,}["”]|(?<!\w)[\'‘][^\'’\n]{8,}[\'’](?!\w))'
+
+
 def _reported_quote_has_speaker(paragraph, speaker):
-    quote = r'["“][^"”\n]{8,}["”]'
+    quote = _QUOTE_UNIT
     relative = r"(?:\s*,\s*(?:who|the|a|an)\s+[^,.!?\n]{1,100},)?"
     verb = r"(?:said|says|wrote|writes|told)"
     name = r"\b(?:" + speaker + r")\b"
@@ -361,7 +364,11 @@ def classify_passage(text, *, domain=""):
         return "PRODUCT_CATALOG"
     if re.search(r"\b(?:sponsored content|advertisement|paid promotion)\b", text, re.I):
         return "ADVERTISEMENT"
-    if domain == "brand" and re.search(r"\b(?:I ordered|my order|never received|my refund|delivery delayed|customer complaint)\b", text, re.I):
+    if domain == "brand" and re.search(
+        r"\b(?:I ordered|my order|never received|my refund|delivery delayed|customer complaints?|consumer complaints?|unresolved complaints?|consumer (?:disputes?|grievances?|panel|commission|forum|court))\b",
+        text,
+        re.I,
+    ):
         return "CUSTOMER_COMPLAINT"
     if domain == "brand" and re.search(r"counterfeit|phishing|impersonat|scam|fraud", text, re.I) and re.search(r"\b(?:seized|arrested|charged|convicted|court|police|customs|CBP)\b", text, re.I):
         return "REPORTED_ENFORCEMENT"
@@ -377,10 +384,22 @@ def classify_passage(text, *, domain=""):
     if domain in {"brand", "personal"} and matches_objective(text, domain):
         if re.search(r"scam|counterfeit|impersonat|deepfake|fake |phishing|fraud|" + LOCAL_BRAND_ABUSE, text, re.I):
             return "UNVERIFIED_ALLEGATION"
+        if domain == "brand" and re.search(
+            r"\b(?:recall(?:s|ed)?|recalling|safety (?:hazard|notice|warning|issue)|defective|overheating|fire hazard)\b",
+            text,
+            re.I,
+        ):
+            return "PRODUCT_SAFETY_REPORT"
+        if domain == "brand" and re.search(
+            r"\b(?:complaints?|lawsuit|trademark|unauthori[sz]ed|refund)\b",
+            text,
+            re.I,
+        ):
+            return "REPORTED_INCIDENT"
         if re.search(r"\b(?:denied|denies|authentic|transcript)\b", text, re.I):
             return "PUBLIC_STATEMENT"
         return "ARTICLE_CONTENT"
-    if domain == "financial" and re.search(r"revenue|profit|earnings|cash flow", text, re.I):
+    if domain == "financial" and re.search(r"revenue|profit|earnings|cash flow|net[ _]income|operating[ _]income", text, re.I):
         return "FINANCIAL_STATEMENT"
     return "ARTICLE_CONTENT"
 
@@ -393,8 +412,12 @@ def quotation_span(paragraph, target, paragraph_offset):
     monitored subject's own words.
     """
     name = re.escape(target)
-    patterns = [r"\b" + name + r"(?:\s*,[^,.!?]{0,45},)?\s+(?:said|says|wrote|writes|told)\b\s*[:,-]?\s*[\"“](?P<quote>[^\"”\n]{8,})[\"”]",
-                r"[\"“](?P<quote>[^\"”\n]{8,})[\"”][,\s]*(?:said|says|wrote|writes)\s+" + name + r"\b"]
+    patterns = [
+        r"\b" + name + r"(?:\s*,[^,.!?]{0,45},)?\s+(?:said|says|wrote|writes|told)\b\s*[:,-]?\s*[\"“](?P<quote>[^\"”\n]{8,})[\"”]",
+        r"[\"“](?P<quote>[^\"”\n]{8,})[\"”][,\s]*(?:said|says|wrote|writes)\s+" + name + r"\b",
+        r"\b" + name + r"(?:\s*,[^,.!?]{0,45},)?\s+(?:said|says|wrote|writes|told)\b\s*[:,-]?\s*(?<!\w)['‘](?P<quote>[^'’\n]{8,})['’](?!\w)",
+        r"(?<!\w)['‘](?P<quote>[^'’\n]{8,})['’](?!\w)[,\s]*(?:said|says|wrote|writes)\s+" + name + r"\b",
+    ]
     for pattern in patterns:
         match = re.search(pattern, paragraph, re.I)
         if match:
@@ -447,8 +470,9 @@ def captured_passages(record, domain="", target="", *, limit=16):
             role = "ARTICLE_CONTENT"
         if attributed and role == "ARTICLE_CONTENT":
             role = "PUBLIC_STATEMENT"
+        is_trending_disc = domain == "trending" and bool(re.match(r"^(?:what(?:'s| is)\s+)?trending\b", target.strip(), re.I))
         subject_tokens = list(dict.fromkeys(re.findall(r"\w{2,}" if domain == "personal" else r"\w{3,}", target.casefold())))
-        subject = attributed or not target or all(re.search(r"\b" + re.escape(token) + r"\b", text.casefold()) for token in subject_tokens[:3])
+        subject = is_trending_disc or attributed or not target or all(re.search(r"\b" + re.escape(token) + r"\b", text.casefold()) for token in subject_tokens[:3])
         relevance = ("DISCOVERY_ONLY" if metadata_only else "BACKGROUND" if role in NON_EVENT_ROLES | {"PRODUCT_CATALOG", "ADVERTISEMENT"}
                      else "DIRECTLY_RELEVANT" if subject and (attributed or matches_objective(text, domain)) else "CONTEXTUAL")
         # Oversized paragraphs remain raw/inspectable, not partially adjudicated.

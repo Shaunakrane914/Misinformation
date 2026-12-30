@@ -186,9 +186,16 @@ def read_expanded_url(url, max_chars=20_000):
     if structured is not None:
         return structured
     from backend.infrastructure.acquisition.adapters.regulatory.sec_filings_full import sec_filing_locator
+    import re as _re
+    path_lower = urlsplit(url).path.lower()
+    is_feed_locator = bool(_re.search(
+        r"(?:^|/)(?:rss|feed|feeds|feeder|atom|sitemap[^/]*)(?:/|$|\.)|\.(?:rss|xml|atom)$|rssfeed",
+        path_lower,
+    ))
     selected = next(((key, adapter) for key, adapter in get_expanded_adapters().items()
                      if key != 'cpsc_recalls' and (key != 'govuk' or urlsplit(url).path.startswith('/government/speeches/'))
                       and (key != 'sec_filings_full' or sec_filing_locator(url))
+                      and not (is_feed_locator and key in {'news', 'news_wires'})
                      and adapter.can_handle(CandidateSource(url=url))), None)
     if selected is None:
         return None
@@ -216,6 +223,16 @@ def read_expanded_url(url, max_chars=20_000):
     content, page = fragment.content or "", {"content_scope": "UNCLASSIFIED_PAGE"}
     html = document.raw_metadata.get("source_html") or (document.raw_content if key in {"news", "news_wires"} else "")
     if html and key != "trustpilot":
+        from backend.infrastructure.acquisition.adapters.web.discovery_document import discovery_document
+        xml_index = discovery_document(html, document.url or url)
+        if xml_index is not None:
+            trimmed = html.strip()[:max(0, min(25_000, max_chars))]
+            return {"status": "success", "url": url, "title": xml_index.get("title") or fragment.title,
+                    "content": trimmed, "markdown": trimmed, "content_depth": "INDEX_SNIPPET",
+                    "page_metadata": xml_index, "backend": adapter.backend_id,
+                    "truncated": len(html) > len(trimmed),
+                    **({"transport": document.raw_metadata['transport']} if 'transport' in document.raw_metadata else {}),
+                    "source_completeness": "BOUNDED_CAPTURE_NOT_COMPLETE_WEBSITE"}
         from bs4 import BeautifulSoup
         from backend.infrastructure.acquisition.adapters.web.page_extraction import extract_readable_page, extract_observed_page_details, _publication_identity
         soup = BeautifulSoup(html, "html.parser")

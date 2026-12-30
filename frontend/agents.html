@@ -13,9 +13,9 @@
   <script src="aegis-nav.js"></script>
   <main id="main-content" class="ed-directory">
     <div class="ed-intro">
-      <p class="ed-section">Agent directory</p>
-      <h1>Choose an <em>agent.</em></h1>
-      <p>Search by name or by what you want to check. Open a row to see the inputs and limits.</p>
+      <p class="ed-section">Tools &amp; specialist directory</p>
+      <h1>Choose a <em>workflow.</em></h1>
+      <p>Four specialist domain agents (Trending, Scout, BrandShield, Personal Watch) and two core verification &amp; source-inspection tools. Open a row to see inputs and scope limits.</p>
       <label for="agentFilter" class="ed-search"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input id="agentFilter" type="search" aria-label="Find an agent" placeholder="Try filings, speech or reviews">
       </label>
@@ -52,18 +52,18 @@
         <a href="personal-watch-agent.html" aria-label="Open Personal Watch">Open ↗</a>
       </article>
       <article data-topic="case facts factual verify">
-        <details><summary><span>05</span><div><h2 class="agent-name">Investigator</h2>Prepare a claim for review</div></summary>
-          <p>Write the exact statement or case question. The claim verification form opens with your text for review. A finding depends on the evidence retrieved.</p>
-          <p><b>Example</b> &nbsp; Did the city approve the proposal on Friday?</p>
+        <details><summary><span>05</span><div><h2 class="agent-name">Claim Verifier · Investigator</h2>Verify a specific statement</div></summary>
+          <p>Write an exact factual claim or date question, optionally paired with a source URL. Runs multi-source stance verification or direct source-attribution checks.</p>
+          <p><b>Example</b> &nbsp; Did India's Chandrayaan-3 land on the Moon on 23 August 2023?</p>
         </details>
-        <a href="investigator-agent.html" aria-label="Open Investigator">Open ↗</a>
+        <a href="investigator-agent.html" aria-label="Open Claim Verifier">Open ↗</a>
       </article>
-      <article data-topic="trace citations fact check sources verification">
-        <details><summary><span>06</span><div><h2 class="agent-name">Source Research</h2>Find sources for a claim</div></summary>
-          <p>Give a specific factual claim. This opens claim verification, where you can add a source URL and inspect any returned passages. Open-ended queries require a more specific statement.</p>
-          <p><b>Example</b> &nbsp; Which notice gives the new opening date?</p>
+      <article data-topic="trace citations fact check sources verification reader url extract">
+        <details><summary><span>06</span><div><h2 class="agent-name">Source Reader &amp; Research</h2>Extract a public URL or verify with a source</div></summary>
+          <p>Paste any public article, agency notice or newsroom URL to extract clean readable text and metadata directly, or send a statement + source URL to the verifier.</p>
+          <p><b>Example</b> &nbsp; Extract https://openai.com/about/ or an official ISRO release</p>
         </details>
-        <a href="research-agent.html" aria-label="Open Source Research">Open ↗</a>
+        <a href="research-agent.html" aria-label="Open Source Reader and Research">Open ↗</a>
       </article>
       <button type="button" id="clearAgents" hidden>Clear search</button>
     </div>

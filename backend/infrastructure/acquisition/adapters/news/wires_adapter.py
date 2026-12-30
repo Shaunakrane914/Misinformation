@@ -287,7 +287,11 @@ class NewswireAdapter(PlatformAdapter):
 
         # Feed text is discovery context. Acquire the actual linked document.
         try:
-            resp = fetch_public_http(target_url, timeout=5.0, max_bytes=1_000_000)
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 AegisAgentReach/3.0",
+                "Accept": "text/html,application/xhtml+xml,application/xml,application/rss+xml;q=0.9,*/*;q=0.8",
+            }
+            resp = fetch_public_http(target_url, headers=headers, timeout=5.0, max_bytes=1_000_000)
             body_str = resp.body.decode("utf-8", errors="replace")
             return FetchedDocument(
                 url=target_url,

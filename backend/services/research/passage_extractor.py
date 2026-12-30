@@ -168,6 +168,9 @@ class PassageExtractor:
         Processes each evidence item, finding the most relevant excerpt and entities.
         """
         clean_target = re.sub(r"\([^)]*\)", "", target_name or "").lower().strip()
+        is_trending_discovery = domain == "trending" and bool(
+            re.match(r"^(?:what(?:'s| is)\s+)?trending\b", clean_target, re.I)
+        )
         target_tokens = set(re.findall(r"[a-z0-9]{3,}", clean_target)) - {"inc", "ltd", "limited", "corp", "corporation", "company"}
         intent_tokens = set(w for w in (intent or "").lower().split() if len(w) >= 4)
         from backend.services.research.entity_resolver import entity_resolver
@@ -218,7 +221,7 @@ class PassageExtractor:
             if domain == "trending":
                 from backend.services.research.trend_context import classify_source_context
                 context = classify_source_context(item.title, raw_text, clean_target,
-                    is_topic=profile.entity_type == "topic")
+                    is_topic=is_trending_discovery or profile.entity_type == "topic")
                 item.metadata["trend_source_context"] = context
                 if context["classification"] == "INCIDENTAL_MENTION":
                     item.extraction_status = "NO_RELEVANT_PASSAGE"
@@ -281,7 +284,7 @@ class PassageExtractor:
                 if domain == "trending" and profile.entity_type in {"topic", "concept", "product", "general"}:
                     present = _topic_token_keys(" ".join(target_tokens)) & _topic_token_keys(p_lower)
                 topic_match = any(re.search(r"\b" + re.escape(alias.casefold()) + r"\b", p_lower) for alias in topic_aliases)
-                if target_tokens and len(present) < min(2, len(target_tokens)) and clean_target not in p_lower and not topic_match and not attributed_statement and not reported_context:
+                if not is_trending_discovery and target_tokens and len(present) < min(2, len(target_tokens)) and clean_target not in p_lower and not topic_match and not attributed_statement and not reported_context:
                     continue
                 score = 0.0
                 if attributed_statement:
@@ -291,6 +294,8 @@ class PassageExtractor:
                 if topic_match or (clean_target and clean_target in p_lower):
                     score += 3.0
                 elif any(t in p_lower for t in target_tokens):
+                    score += 1.5
+                elif is_trending_discovery and idx < 4:
                     score += 1.5
 
                 # Intent presence

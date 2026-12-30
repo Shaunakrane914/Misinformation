@@ -3,21 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Source Research Entry · Aegis Protocol</title>
-  <meta name="description" content="Begin a source-grounded factual claim review. General open-ended research queries are not yet available as a standalone Aegis service.">
+  <title>Source Reader &amp; Claim Research · Aegis Protocol</title>
+  <meta name="description" content="Extract clean text and metadata from any public URL via the Aegis Source Reader, or send a factual claim and optional source URL to verification.">
   <link rel="stylesheet" href="aegis-theme.css">
   <style>
-    .research-entry { width: min(900px, calc(100% - 2rem)); margin: 0 auto; padding: clamp(6rem, 12vw, 9rem) 0 5rem; }
-    .research-entry h1 { max-width: 17ch; margin: 1rem 0; font-size: clamp(2.2rem, 7vw, 4.3rem); line-height: 1.08; letter-spacing: -.04em; }
-    .research-entry p { max-width: 66ch; color: var(--text-muted); line-height: 1.65; }
+    .research-entry { width: min(920px, calc(100% - 2rem)); margin: 0 auto; padding: clamp(6rem, 12vw, 9rem) 0 5rem; }
+    .research-entry h1 { max-width: 18ch; margin: 1rem 0; font-size: clamp(2.2rem, 7vw, 4.1rem); line-height: 1.08; letter-spacing: -.04em; }
+    .research-entry p { max-width: 68ch; color: var(--text-muted); line-height: 1.65; }
     .research-kicker { color: var(--accent) !important; font: 700 .75rem var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
-    .research-card { margin: 2rem 0; padding: clamp(1.25rem, 4vw, 2rem); border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
-    .research-card label { display: block; margin-bottom: .7rem; font-weight: 700; }
-    .research-card textarea { width: 100%; min-height: 8rem; padding: 1rem; resize: vertical; border: 1px solid var(--border-hover); border-radius: .7rem; background: var(--bg-subtle); color: var(--text); font: inherit; }
-    .research-card button { margin-top: 1rem; padding: .85rem 1.25rem; border: 0; border-radius: .65rem; background: var(--accent); color: var(--bg); font: 700 .95rem var(--font-main); cursor: pointer; }
-    .research-card :is(textarea, button):focus-visible, .research-entry a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-    .research-note { font-size: .88rem; }
+    .research-card { margin: 1.75rem 0; padding: clamp(1.25rem, 4vw, 2rem); border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+    .research-card h2 { margin: 0 0 .5rem; font-size: 1.25rem; }
+    .research-card label { display: block; margin: .85rem 0 .45rem; font-weight: 700; }
+    .research-card textarea, .research-card input[type="url"] { width: 100%; padding: .85rem 1rem; border: 1px solid var(--border-hover); border-radius: .7rem; background: var(--bg-subtle); color: var(--text); font: inherit; box-sizing: border-box; }
+    .research-card textarea { min-height: 6.5rem; resize: vertical; }
+    .research-card button { margin-top: 1rem; padding: .8rem 1.2rem; border: 0; border-radius: .65rem; background: var(--accent); color: var(--bg); font: 700 .95rem var(--font-main); cursor: pointer; }
+    .research-card button.secondary-btn { background: transparent; color: var(--text); border: 1px solid var(--border-hover); margin-left: .6rem; }
+    .research-card :is(textarea, input, button):focus-visible, .research-entry a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .research-note { font-size: .88rem; margin-top: .85rem; }
     .research-note strong { color: var(--text); }
+    .reader-output { margin-top: 1.25rem; padding: 1.1rem; border-radius: .75rem; border: 1px solid var(--border); background: var(--bg-subtle); }
+    .reader-meta { font: 600 .78rem var(--font-mono); color: var(--text-muted); margin-bottom: .65rem; }
+    .reader-body { white-space: pre-wrap; max-height: 22rem; overflow-y: auto; font-size: .92rem; line-height: 1.6; color: var(--text); }
+    .chip-row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .65rem; }
+    .chip-row button { margin-top: 0; padding: .4rem .75rem; font-size: .8rem; background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border); }
   </style>
   <link rel="stylesheet" href="edition/navigation.css">
   <link rel="stylesheet" href="edition/sections.css">
@@ -26,24 +34,108 @@
   <script>window.AEGIS_ACTIVE = 'verify';</script>
   <script src="aegis-nav.js"></script>
   <main id="main-content" class="research-entry">
-    <h1>A question deserves traceable sources.</h1>
-    <p>The research component runs inside Aegis claim verification. There is currently no standalone open-ended research endpoint, so this page will not generate a dossier or invent a reading list. Enter a specific factual claim to inspect the backend's evidence and its limitations.</p>
+    <p class="research-kicker">Source Reader &amp; Claim Handoff</p>
+    <h1>Read the primary source. Verify the claim.</h1>
+    <p>Extract clean readable text and observed publication metadata directly from any public URL, or hand off a specific factual claim (with an optional source URL) to the Claim Verifier.</p>
+
+    <form id="directReaderForm" class="research-card">
+      <h2>1. Direct Source Reader</h2>
+      <p class="research-note">Fetches a public web page or official press release through the SSRF-guarded native reader without generating any synthetic summary.</p>
+      <label for="readerUrl">Public URL to inspect</label>
+      <input id="readerUrl" type="url" maxlength="2048" required placeholder="https://www.isro.gov.in/... or https://openai.com/about/">
+      <div class="chip-row">
+        <button type="button" id="presetOpenAiUrl">OpenAI About page</button>
+        <button type="button" id="presetIsroUrl">ISRO Chandrayaan-3 release</button>
+      </div>
+      <button type="submit" id="readerSubmitBtn">Extract source text</button>
+      <p id="readerStatus" role="status" class="research-note" hidden></p>
+      <div id="readerResult" class="reader-output" hidden>
+        <div id="readerMeta" class="reader-meta"></div>
+        <div id="readerText" class="reader-body"></div>
+        <button type="button" id="verifyExtractedBtn" class="secondary-btn" style="margin-left:0;margin-top:.9rem;">Verify a statement from this URL →</button>
+      </div>
+    </form>
+
     <form id="researchEntryForm" class="research-card">
+      <h2>2. Claim + Source Verification</h2>
       <label for="researchClaim">Factual claim to investigate</label>
       <textarea id="researchClaim" minlength="5" maxlength="500" required placeholder="Enter the exact factual statement you want to check"></textarea>
+      <label for="researchSourceUrl">Source URL (optional)</label>
+      <input id="researchSourceUrl" type="url" maxlength="2048" placeholder="https://…">
       <button type="submit">Open claim verification</button>
       <p id="researchTransferError" role="alert" class="research-note" hidden></p>
       <p class="research-note"><strong>No sample findings are generated here.</strong> If the backend cannot retrieve inspectable evidence, the claim workspace must say so.</p>
     </form>
-    <p class="research-note">For a specialized inquiry, use <a href="scout-agent.html">Scout</a> for financial claims, <a href="trending-agent.html">Trending</a> for narrative signals, <a href="brandshield-agent.html">BrandShield</a> for organization risks, or <a href="personal-watch-agent.html">Personal Watch</a> for public identity and attribution concerns.</p>
+
+    <p class="research-note">For a specialized domain workflow, use <a href="scout-agent.html">Scout</a> for company filings, <a href="trending-agent.html">Trending</a> for dated topic coverage, <a href="brandshield-agent.html">BrandShield</a> for product and brand risks, or <a href="personal-watch-agent.html">Personal Watch</a> for attributed public statements.</p>
   </main>
   <script>
+    let lastExtractedUrl = '';
+    let lastExtractedLead = '';
+
+    document.getElementById('presetOpenAiUrl').addEventListener('click', () => {
+      document.getElementById('readerUrl').value = 'https://openai.com/about/';
+    });
+    document.getElementById('presetIsroUrl').addEventListener('click', () => {
+      document.getElementById('readerUrl').value = 'https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html';
+    });
+
+    document.getElementById('directReaderForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const targetUrl = document.getElementById('readerUrl').value.trim();
+      if (!targetUrl) return;
+      const btn = document.getElementById('readerSubmitBtn');
+      const status = document.getElementById('readerStatus');
+      const box = document.getElementById('readerResult');
+      btn.disabled = true;
+      status.hidden = false;
+      box.hidden = true;
+      status.textContent = 'Reading public source…';
+      try {
+        const endpoint = window.getAegisApiUrl ? window.getAegisApiUrl('/api/agent-reach/read') : '/api/agent-reach/read';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: targetUrl, max_chars: 20000 }),
+        });
+        const data = await res.json();
+        const text = (data && (data.content || data.markdown) || '').trim();
+        if (!res.ok || data.status !== 'success' || !text) {
+          const reason = data && data.failure_kind ? ` (${data.failure_kind})` : '';
+          throw new Error('Could not extract readable text from this URL' + reason + '.');
+        }
+        lastExtractedUrl = targetUrl;
+        const firstLine = text.split(/\n+/).map(s => s.trim()).find(s => s.length >= 24 && !s.startsWith('#')) || '';
+        lastExtractedLead = firstLine.split(/(?<=[.!?])\s+/)[0]?.slice(0, 320) || '';
+        const pub = data.page_metadata && data.page_metadata.published ? ` · Published: ${data.page_metadata.published}` : '';
+        document.getElementById('readerMeta').textContent =
+          `${data.title || targetUrl} · ${text.length.toLocaleString()} chars${pub}`;
+        document.getElementById('readerText').textContent = text;
+        status.hidden = true;
+        box.hidden = false;
+      } catch (err) {
+        status.textContent = err && err.message ? err.message : 'Reader service unavailable.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('verifyExtractedBtn').addEventListener('click', () => {
+      if (lastExtractedUrl) document.getElementById('researchSourceUrl').value = lastExtractedUrl;
+      if (lastExtractedLead && !document.getElementById('researchClaim').value.trim()) {
+        document.getElementById('researchClaim').value = lastExtractedLead;
+      }
+      document.getElementById('researchClaim').focus();
+    });
+
     document.getElementById('researchEntryForm').addEventListener('submit', event => {
       event.preventDefault();
       const claim = document.getElementById('researchClaim').value.trim();
+      const sourceUrl = document.getElementById('researchSourceUrl').value.trim();
       if (claim.length < 5) return;
       try {
         sessionStorage.setItem('aegis_pending_claim', claim);
+        if (sourceUrl) sessionStorage.setItem('aegis_pending_source_url', sourceUrl);
         window.location.assign('submit.html');
       } catch (_) {
         const error = document.getElementById('researchTransferError');

@@ -369,7 +369,7 @@
       }
 
       try {
-        const data = await window.AegisResearch.run('/api/brandshield/scan', { brand_name: inputVal, query: inputVal + ' consumer complaints and product safety notices' }, progress);
+        const data = await window.AegisResearch.run('/api/brandshield/scan', { brand_name: inputVal }, progress);
 
         activeScanData = data;
         window.openAegisReader?.(data,'brand',inputVal);

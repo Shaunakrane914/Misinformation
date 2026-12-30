@@ -45,6 +45,38 @@ def failed_feed_publisher_hubs(candidates, attempts, seen_urls):
     return hubs
 
 
+_PUBLIC_2LD_SUFFIXES = frozenset({
+    "co.uk", "org.uk", "gov.uk", "ac.uk",
+    "co.in", "gov.in", "org.in", "nic.in",
+    "com.au", "gov.au", "org.au", "co.jp", "co.nz",
+})
+_VERIFIED_FEED_CDN_PUBLISHERS = {
+    "bbci.co.uk": ("bbc.co.uk", "bbc.com"),
+}
+
+
+def _strip_syndication_prefix(host: str) -> str:
+    for prefix in ("www.", "feeds.", "feed.", "rss."):
+        if host.startswith(prefix):
+            rest = host[len(prefix):]
+            if "." in rest and rest not in _PUBLIC_2LD_SUFFIXES:
+                return rest
+    return host
+
+
+def _same_publisher_host(url_host: str, origin_host: str) -> bool:
+    if hostname_matches(url_host, origin_host):
+        return True
+    norm_url = _strip_syndication_prefix(url_host)
+    norm_origin = _strip_syndication_prefix(origin_host)
+    if hostname_matches(norm_url, norm_origin):
+        return True
+    for trusted in _VERIFIED_FEED_CDN_PUBLISHERS.get(norm_origin, ()):
+        if hostname_matches(norm_url, trusted):
+            return True
+    return False
+
+
 def is_publisher_hub(url):
     path = urlsplit(url).path.strip("/").lower()
     return not path or bool(re.fullmatch(r"[a-z]{2}(?:[-/][a-z]{2})?", path) or re.search(
@@ -101,11 +133,18 @@ def observed_publisher_articles(parent, domain, audit, target="", *, max_childre
                 "text": "Observed public publisher search", "kind": "FEED_INDEX",
                 "basis": "OBSERVED_PUBLIC_GET_FORM"})
     from backend.services.research.passage_extractor import _topic_token_keys
-    tokens = set(re.findall(r"[a-z0-9]{3,}", target.lower()))
+    trending_discovery = False
+    effective_target = target
+    if domain == "trending" and target:
+        disc_match = re.fullmatch(r"(?:what(?:'s| is)\s+)?trending(?:\s+in\s+(.+?))?[?.!]*", target.strip(), re.I)
+        if disc_match:
+            trending_discovery = True
+            effective_target = (disc_match.group(1) or "").strip()
+    tokens = set(re.findall(r"[a-z0-9]{3,}", effective_target.lower()))
     issuer_host_hint = (domain == "financial" and bool(tokens)
-                        and "".join(re.findall(r"[a-z0-9]+", target.casefold())) in origin.split("."))
+                        and "".join(re.findall(r"[a-z0-9]+", effective_target.casefold())) in origin.split("."))
     if domain == "trending":
-        tokens = _topic_token_keys(target)
+        tokens = _topic_token_keys(effective_target)
     def captured_feed_summary(row):
         # A feed may name the subject in its actual description rather than
         # the headline or slug. This context permits a read only; it is not an
@@ -166,7 +205,8 @@ def observed_publisher_articles(parent, domain, audit, target="", *, max_childre
                               or re.search(r"\.pdf$", parsed.path, re.I)) if valid else False
         cited_source = article_parent and citation_words and bool(issuer_citation or tokens and hits >= required)
         relevant = (link.get("kind") == "FEED_INDEX" or bool(tokens and hits >= required)
-                    or not target and matches_objective(context, domain))
+                    or not target and matches_objective(context, domain)
+                    or (trending_discovery and page.get("content_scope") == "FEED_INDEX" and link.get("kind") == "FEED_ENTRY"))
         if (issuer_host_hint or issuer_citation) and re.search(r"annual.report|financial.results|earnings|filing|quarter|statement|press.release", context, re.I):
             # An observed issuer-domain document may omit the company from its
             # anchor text. This is read eligibility only; ownership and claim
@@ -178,7 +218,7 @@ def observed_publisher_articles(parent, domain, audit, target="", *, max_childre
             relevant = relevant or bool(re.search(r"statement|interview|speech|transcript", context, re.I))
         reason = ("INVALID_URL" if not valid else "DUPLICATE" if url in seen else
                   "NON_DOCUMENT_ASSET" if re.search(r"\.(?:svg|png|jpe?g|gif|webp|ico|css|js|woff2?|mp[34]|zip)$", parsed.path, re.I) else
-                  "DIFFERENT_PUBLISHER" if not hostname_matches(canonical_hostname(url), origin) and not cited_source else
+                  "DIFFERENT_PUBLISHER" if not _same_publisher_host(canonical_hostname(url), origin) and not cited_source else
                   "ARTICLE_LINK_NOT_SUBJECT_SPECIFIC" if article_parent and not cited_source and not (tokens and hits >= required) else
                   "NON_DOCUMENT" if re.search(r"(?:^|/)(?:login|signin|careers|privacy(?:-policy)?|terms(?:-of-use)?|contact|shop|cart)(?:/|$)", parsed.path, re.I) else
                   "OFF_SUBJECT_CONTINUATION" if not relevant and target else "OFF_OBJECTIVE" if not relevant else None)
@@ -188,7 +228,7 @@ def observed_publisher_articles(parent, domain, audit, target="", *, max_childre
         seen.add(url)
         children.append(EvidenceItem(id="ev_page_" + hashlib.sha256(url.encode()).hexdigest()[:12],
             canonical_url=url, title=title, snippet=link.get("summary") or title, channel="web", content_depth="INDEX_SNIPPET",
-            source_name=link.get("publisher") or (parent.source_name if hostname_matches(canonical_hostname(url), origin) else ""),
+            source_name=link.get("publisher") or (parent.source_name if _same_publisher_host(canonical_hostname(url), origin) else ""),
             source_domain=parsed.hostname or "", query_id=parent.query_id,
             published_at=link.get("published") or "",
             query_class="observed_publisher_article", query_text=parent.query_text,

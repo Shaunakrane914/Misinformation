@@ -610,6 +610,7 @@ export function desk(
       el.setAttribute('aria-pressed', String(picked));
     });
     stopPlot?.select(reference(row) || row, pass);
+    window.AegisField?.setReaderState?.({ tab, activeUrl: row?.url || '' });
     reader();
     if (focus) focusReader();
   }
@@ -620,6 +621,7 @@ export function desk(
     $('#pane').innerHTML = { Brief: brief, Sources: sources, Trace: trace, Method: method }[tab]();
     if (tab === 'Sources') index();
     if (tab === 'Trace') traceMatches();
+    window.AegisField?.setReaderState?.({ tab, activeUrl: active?.url || '' });
     reader();
     if ($('#plot')) {
       stopPlot = plot($('#plot'), records, {

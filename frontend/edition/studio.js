@@ -12,6 +12,8 @@ const profiles = {
   agents: [0],
 };
 
+const liveFieldPages = new Set(['trending-agent', 'scout-agent', 'brandshield-agent', 'personal-watch-agent']);
+
 export function mount(page, main) {
   if (!main) return;
   window.AegisMarkResearch = (mount) => {
@@ -21,6 +23,17 @@ export function mount(page, main) {
     const widget = mount.querySelector('.marking');
     widget.readTerms = bindMarks(widget);
   };
+  if (liveFieldPages.has(page)) {
+    if (!document.getElementById('aegis-evidence-field-css')) {
+      const link = document.createElement('link');
+      link.id = 'aegis-evidence-field-css';
+      link.rel = 'stylesheet';
+      link.href = new URL('evidence-field.css', import.meta.url).href;
+      document.head.appendChild(link);
+    }
+    import('./evidence-field.js').then((m) => m.ensureEvidenceField?.()).catch(() => {});
+    return;
+  }
   const guide = main.querySelector('.agent-guide');
   const host = main.querySelector('.ed-start,.ed-intro') || main;
   const profile = profiles[page];

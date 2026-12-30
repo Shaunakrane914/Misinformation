@@ -1,0 +1,254 @@
+/* Full-bleed living 3D field + open borderless editorial source stream */
+
+html.has-aegis-field,
+html.has-aegis-field body {
+  background: #070a0f !important;
+}
+
+.aegis-field-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 68% 46%, rgba(26, 34, 48, 0.58) 0%, rgba(10, 14, 21, 0.25) 48%, rgba(5, 7, 11, 0.92) 100%),
+    #070a0f;
+  overflow: hidden;
+}
+
+.aegis-field-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Lift page content cleanly over the full-bleed canvas */
+html.has-aegis-field .ae-page {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+/* Make specialist hero & panels breathe directly over the 3D field */
+html.has-aegis-field .ed-start {
+  background: transparent !important;
+}
+html.has-aegis-field main .ed-start .agent-guide {
+  align-self: end;
+  max-width: 36ch;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+html.has-aegis-field main .research-progress {
+  background: linear-gradient(90deg, rgba(7, 10, 15, 0.88) 0%, rgba(7, 10, 15, 0.74) 76%, rgba(7, 10, 15, 0) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 20px 56px 28px 0 !important;
+  margin: 0 !important;
+  max-width: 580px !important;
+}
+html.has-aegis-field .agent-body {
+  background: transparent !important;
+  position: relative;
+}
+html.has-aegis-field .channel-strip,
+html.has-aegis-field .panel,
+html.has-aegis-field .explorer-panel,
+html.has-aegis-field .intel-section,
+html.has-aegis-field .scan-card {
+  background: rgba(9, 13, 20, 0.62) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+/* Keep hero search card borderless inside .ed-start */
+html.has-aegis-field main .ed-start :is(.scan-card, .analyze-card) {
+  background: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+}
+html.has-aegis-field .ae-footer {
+  background: rgba(7, 10, 15, 0.72) !important;
+  backdrop-filter: blur(8px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Open editorial stream for fetched sources (zero box, zero 3D/List slider) */
+.aegis-sources {
+  --as-ink: #f0f4f8;
+  --as-muted: #9aa8ba;
+  --as-dim: #748398;
+  --as-rule: rgba(255, 255, 255, 0.1);
+  --as-coral: #ff715b;
+  --as-emerald: #34d399;
+  --as-slate: #8da2ba;
+  --as-amber: #f59e0b;
+  margin: 26px 0 12px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--as-rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--as-ink);
+  max-width: 600px;
+  font-variant-numeric: tabular-nums;
+}
+
+.aegis-sources > summary {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0 6px;
+  cursor: pointer;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--as-ink);
+  letter-spacing: -0.01em;
+}
+.aegis-sources > summary::-webkit-details-marker { display: none; }
+
+.aegis-sources > p {
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--as-muted);
+}
+
+.as-inline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 6px 0 12px;
+  border-bottom: 1px solid var(--as-rule);
+}
+.as-lane-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 3px 0;
+  font: inherit;
+  font-size: 0.77rem;
+  color: var(--as-muted);
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.as-lane-btn:hover { color: var(--as-ink); }
+.as-lane-btn[aria-pressed='true'] {
+  color: var(--as-coral);
+  border-bottom-color: var(--as-coral);
+}
+.as-lane-btn:focus-visible {
+  outline: 2px solid var(--as-coral);
+  outline-offset: 3px;
+}
+
+.aegis-sources > ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 52vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.aegis-sources > ol > li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 10px 4px 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  line-height: 1.42;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+  transition: background-color 0.14s ease, opacity 0.16s ease;
+}
+.aegis-sources > ol > li::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--as-slate);
+  align-self: center;
+  margin-left: 1px;
+}
+.aegis-sources > ol > li[data-status='qualified']::before { background: var(--as-coral); }
+.aegis-sources > ol > li[data-status='retained']::before { background: var(--as-emerald); }
+.aegis-sources > ol > li[data-status='filtered']::before { background: #3b4658; }
+.aegis-sources > ol > li[data-status='filtered'] a { color: #a7b4c4; }
+
+.aegis-sources > ol > li:hover,
+.aegis-sources > ol > li:focus-within {
+  background: linear-gradient(90deg, rgba(255, 113, 91, 0.09), transparent 85%);
+}
+.aegis-sources > ol > li a {
+  color: var(--as-ink);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.aegis-sources > ol > li a:hover {
+  color: var(--as-coral);
+  text-decoration: underline;
+}
+.aegis-sources > ol > li a:focus-visible {
+  outline: 2px solid var(--as-coral);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.aegis-sources > ol > li small {
+  grid-column: 2;
+  color: var(--as-dim);
+  font-size: 0.74rem;
+}
+.aegis-sources > ol > li[hidden] { display: none; }
+
+@keyframes as-row-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .aegis-sources > ol > li.is-new { animation: as-row-in 0.34s cubic-bezier(0.16, 1, 0.3, 1); }
+}
+
+.ed-read-index {
+  padding: 0 clamp(20px, 4vw, 84px) 18px;
+  border-bottom: 1px solid var(--rule, rgba(255, 255, 255, 0.09));
+  background: rgba(8, 11, 16, 0.78);
+  backdrop-filter: blur(12px);
+}
+.ed-read-index[hidden] { display: none; }
+
+.aegis-field-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(7, 10, 15, 0.6) 0%, rgba(7, 10, 15, 0.25) 42%, rgba(7, 10, 15, 0) 68%);
+}
+
+@media (max-width: 980px) {
+  html.has-aegis-field main .research-progress,
+  .aegis-sources {
+    max-width: none !important;
+    padding-right: 0 !important;
+    background: transparent !important;
+  }
+  .aegis-field-layer {
+    background:
+      radial-gradient(circle at 50% 34%, rgba(26, 34, 48, 0.45) 0%, rgba(7, 10, 15, 0.9) 72%),
+      #070a0f;
+  }
+  .aegis-field-layer::after {
+    background: rgba(7, 10, 15, 0.64);
+  }
+}

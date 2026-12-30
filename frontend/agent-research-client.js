@@ -9,61 +9,116 @@
   const scriptBase = (typeof document !== 'undefined' && document.currentScript?.src)
     ? document.currentScript.src
     : (typeof location !== 'undefined' && location.href ? location.href : '');
-  let sourceStageModulePromise = null;
+  let fieldModulePromise = null;
 
-  function ensureSourceStageCss() {
+  function ensureFieldCss() {
     if (typeof document === 'undefined' || !document.head?.appendChild || !scriptBase) return;
-    if (document.getElementById('aegis-source-stage-css')) return;
+    if (document.getElementById('aegis-evidence-field-css')) return;
     const link = document.createElement('link');
-    link.id = 'aegis-source-stage-css';
+    link.id = 'aegis-evidence-field-css';
     link.rel = 'stylesheet';
-    link.href = new URL('edition/source-stage.css', scriptBase).href;
+    link.href = new URL('edition/evidence-field.css', scriptBase).href;
     document.head.appendChild(link);
   }
 
-  function loadSourceStageModule() {
+  function loadFieldModule() {
     if (typeof window === 'undefined' || typeof document === 'undefined' || !document.head?.appendChild || !scriptBase) {
       return Promise.resolve(null);
     }
-    ensureSourceStageCss();
-    if (!sourceStageModulePromise) {
-      sourceStageModulePromise = import(new URL('edition/source-stage.js', scriptBase).href).catch(() => null);
+    if (document.documentElement?.hasAttribute?.('data-edition')) return Promise.resolve(null);
+    ensureFieldCss();
+    if (!fieldModulePromise) {
+      fieldModulePromise = import(new URL('edition/evidence-field.js', scriptBase).href).catch(() => null);
     }
-    return sourceStageModulePromise;
+    return fieldModulePromise;
   }
 
   // A separate list for each run. Search hits and feed summaries never enter it.
+  // In browsers, rows stream openly over the full-page AegisField 3D world and
+  // steer the camera on arrival, hover, focus, and publisher selection.
   function createArticleList(host) {
     const seen = new Set();
     const collected = [];
     let latestHarvest = null;
     let latestReport = null;
-    let stage = null;
-    let stageRequested = false;
-    let stageDisposed = false;
+    let field = null;
+    let fieldMod = null;
+    let fieldRequested = false;
+    let activePublisher = '';
+    let filterStrip = null;
     let section, heading, list, note;
 
-    function syncStage() {
-      if (!section || stageDisposed) return;
-      if (stage) {
-        stage.setData(collected, latestHarvest, latestReport);
+    function updateRowsFromField() {
+      if (!list || !fieldMod?.classifySources) return;
+      const { rows } = fieldMod.classifySources(collected, latestReport);
+      const byUrl = new Map(rows.map(r => [r.url, r]));
+      const counts = new Map();
+      for (const r of rows) counts.set(r.publisher, (counts.get(r.publisher) || 0) + 1);
+      const sortedHosts = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+      for (const li of list.children) {
+        const a = li.querySelector?.('a');
+        const info = a ? byUrl.get(a.href) : null;
+        if (!info) continue;
+        li.setAttribute('data-status', info.status);
+        li.hidden = Boolean(activePublisher && info.publisher !== activePublisher);
+        const meta = li.querySelector?.('small');
+        if (meta) {
+          const tag = info.status === 'qualified'
+            ? (info.citations > 1 ? ` · Qualified (${info.citations}×)` : ' · Qualified')
+            : info.status === 'retained' ? ' · Retained'
+              : info.status === 'filtered' ? ' · Filtered' : '';
+          meta.textContent = info.publisher + tag;
+        }
+      }
+
+      if (section && sortedHosts.length >= 2 && typeof document.createElement === 'function' && section.insertBefore) {
+        if (!filterStrip) {
+          filterStrip = document.createElement('div');
+          filterStrip.className = 'as-inline-filters';
+          filterStrip.setAttribute('role', 'group');
+          filterStrip.setAttribute('aria-label', 'Filter by publisher');
+          section.insertBefore(filterStrip, list);
+        }
+        filterStrip.replaceChildren();
+        const addBtn = (label, hostKey) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'as-lane-btn';
+          btn.setAttribute('aria-pressed', String(activePublisher === hostKey));
+          btn.textContent = label;
+          btn.onclick = () => {
+            activePublisher = activePublisher === hostKey ? '' : hostKey;
+            field?.setPublisherFilter?.(activePublisher);
+            updateRowsFromField();
+          };
+          filterStrip.appendChild(btn);
+        };
+        addBtn(`All ${rows.length}`, '');
+        for (const [hostName, count] of sortedHosts.slice(0, 8)) {
+          addBtn(`${hostName} ${count}`, hostName);
+        }
+      }
+    }
+
+    function syncField() {
+      if (!section) return;
+      if (field) {
+        field.setData(collected, latestHarvest, latestReport);
+        updateRowsFromField();
         return;
       }
-      if (stageRequested || typeof window === 'undefined' || typeof document === 'undefined' || !document.head?.appendChild) return;
-      stageRequested = true;
-      loadSourceStageModule().then(mod => {
-        if (!mod?.mountSourceStage || stageDisposed || !section) return;
-        mod.mountSourceStage(section, {
-          items: collected,
-          harvest: latestHarvest,
-          report: latestReport,
-        }).then(ctrl => {
-          if (!ctrl) return;
-          if (stageDisposed) { ctrl.dispose(); return; }
-          stage = ctrl;
-          stage.setData(collected, latestHarvest, latestReport);
-        }).catch(() => {});
-      });
+      if (fieldRequested || typeof window === 'undefined' || typeof document === 'undefined' || !document.head?.appendChild) return;
+      fieldRequested = true;
+      loadFieldModule().then(async mod => {
+        if (!mod?.ensureEvidenceField) return;
+        fieldMod = mod;
+        const inst = await mod.ensureEvidenceField();
+        if (!inst) return;
+        field = inst;
+        field.setData(collected, latestHarvest, latestReport);
+        updateRowsFromField();
+      }).catch(() => {});
     }
 
     function update(event) {
@@ -71,6 +126,8 @@
       if (event && event.phase === 'harvesting') {
         latestHarvest = {
           stage: event.stage,
+          queries_generated: event.queries_generated,
+          candidate_urls: event.candidate_urls,
           reads_attempted: event.reads_attempted,
           failed_reads: event.failed_reads,
           unread_candidates: event.unread_candidates,
@@ -94,16 +151,27 @@
             section.append(heading, note, list);
             host.appendChild(section);
           }
+          const hostName = url.hostname.replace(/^www\./i, '');
           const cleanRow = { url: url.href, title: String(row.title || url.hostname), publisher: row.publisher || url.hostname };
           collected.push(cleanRow);
           const item = document.createElement('li');
+          item.className = 'is-new';
+          item.setAttribute('data-status', 'fetched');
           const link = document.createElement('a');
           link.href = url.href;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
           link.textContent = cleanRow.title;
           const publisher = document.createElement('small');
-          publisher.textContent = ' · ' + url.hostname;
+          publisher.textContent = hostName;
+          if (item.addEventListener) {
+            const focus = () => field?.focusSource?.(url.href);
+            const blur = () => field?.focusSource?.('');
+            item.addEventListener('pointerenter', focus);
+            item.addEventListener('focusin', focus);
+            item.addEventListener('pointerleave', blur);
+            item.addEventListener('focusout', blur);
+          }
           item.append(link, publisher);
           list.appendChild(item);
           seen.add(url.href);
@@ -126,13 +194,13 @@
           (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates +
             (limits.length ? ' (' + limits.join(', ') + ')' : '') + '.' : '');
       }
-      if (section) syncStage();
+      if (section) syncField();
     }
     return {
       update,
       setReport(reportData) {
         latestReport = reportData || null;
-        if (section) syncStage();
+        if (section) syncField();
       },
       getSnapshot() {
         return { items: collected.slice(), harvest: latestHarvest ? { ...latestHarvest } : null };
@@ -141,12 +209,10 @@
         if (!section || !destination) return;
         if (!complete) note.textContent = 'Research stopped before the report was ready. These pages have not been verified.';
         destination.appendChild(section);
-        stage?.resize?.();
       },
       dispose() {
-        stageDisposed = true;
-        stage?.dispose?.();
-        stage = null;
+        field?.setPublisherFilter?.('');
+        field?.focusSource?.('');
       },
     };
   }
@@ -235,6 +301,7 @@
         diagnostic.harvesting = { ...event, fetched_articles: undefined };
         find('status').textContent = `Acquiring public sources: ${Number(event.candidate_urls) || 0} URLs, ${Number(event.reads_attempted) || 0} reads, ${Number(event.article_bodies) || 0} article bodies. Not yet qualified evidence.`;
       }
+      if (event.phase) root.AegisField?.setPhase?.(event.phase);
       if (event.acquisition_metrics) diagnostic.acquisition_metrics = event.acquisition_metrics;
       refresh();
     }

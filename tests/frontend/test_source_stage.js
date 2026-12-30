@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 async function run() {
-  const modPath = pathToFileURL(path.resolve(__dirname, '../../frontend/edition/source-stage.js')).href;
+  const modPath = pathToFileURL(path.resolve(__dirname, '../../frontend/edition/evidence-field.js')).href;
   const stage = await import(modPath);
 
   // URL normalization strips query/fragment and rejects unsafe schemes & credentials
@@ -75,6 +75,22 @@ async function run() {
   const overflowLayout = stage.computeRadialLayout(stage.classifySources(manyHosts, null).rows);
   assert.equal(overflowLayout.nodes.length, 20);
   assert(overflowLayout.lanes.some((l) => l.host === 'other'));
+
+  // Camera pose navigates smoothly with scroll, focused source, lane, and reader tabs
+  const pTop = stage.computeCameraPose({ phase: 'complete', scrollFrac: 0, wide: true });
+  const pMid = stage.computeCameraPose({ phase: 'complete', scrollFrac: 0.5, wide: true });
+  const pEnd = stage.computeCameraPose({ phase: 'complete', scrollFrac: 1, wide: true });
+  assert.notEqual(pTop.yaw, pMid.yaw);
+  assert.notEqual(pMid.dist, pEnd.dist);
+  assert(pTop.targetX < 0, 'Desktop hero offsets 3D field onto open right half');
+
+  const pFocus = stage.computeCameraPose({ phase: 'harvesting', focusedNode: layout.nodes[0], wide: true });
+  assert(pFocus.dist < pTop.dist, 'Focusing a source brings the camera closer to its monolith');
+
+  const pTrace = stage.computeCameraPose({ readerTab: 'Trace', wide: true });
+  assert(pTrace.pitch > 1.1, 'Trace tab uses elevated plan view');
+  const pMethod = stage.computeCameraPose({ readerTab: 'Method', wide: true });
+  assert(pMethod.dist > pTrace.dist, 'Method tab pulls back to perimeter failed/unread ring');
 
   console.log('test_source_stage.js PASS');
 }

@@ -16,7 +16,7 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
   host.hidden = true;
   const main = document.querySelector('main');
   const shadow = host.attachShadow({ mode: 'open' });
-  const styles = ['front', 'desk', 'navigation', 'theatre', 'reading', 'source-stage'].map(
+  const styles = ['front', 'desk', 'navigation', 'theatre', 'reading', 'evidence-field'].map(
     (file) =>
       new Promise((resolve, reject) => {
         const link = document.createElement('link');
@@ -34,17 +34,20 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
   frame.innerHTML = `<style>
     :host{display:block;font:16px/1.5 Edition,Arial,sans-serif;}
     :host([hidden]){display:none}
-    #workspace{min-height:100svh;padding-top:68px}
-    .view-actions{padding:12px clamp(20px,4vw,84px);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--rule);gap:12px;flex-wrap:wrap}
+    #workspace{min-height:100svh;padding-top:68px;background:linear-gradient(90deg,rgba(9,12,18,0.82) 0%,rgba(9,12,18,0.58) 54%,rgba(9,12,18,0.28) 100%) !important}
+    #workspace .sections{background:rgba(9,12,18,0.68) !important;backdrop-filter:blur(8px)}
+    #workspace #pane{background:transparent !important}
+    #workspace #reader{top:68px;max-height:calc(100svh - 68px);background:rgba(14,17,24,0.72) !important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+    #workspace #plot{background:rgba(12,16,22,0.56) !important}
+    .view-actions{padding:12px clamp(20px,4vw,84px);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--rule);gap:12px;flex-wrap:wrap;background:rgba(9,12,18,0.58);backdrop-filter:blur(6px)}
     .view-actions-right{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
     .view-actions button{color:var(--accent);font-size:.98rem;min-height:38px}
     .view-actions button[aria-expanded='true']{color:var(--ink,#f7f5f2)}
-    #workspace #reader{top:68px;max-height:calc(100svh - 68px)}
-    @media(max-width:840px){#reader{max-height:none}}
+    @media(max-width:840px){#reader{max-height:none}#workspace{background:rgba(9,12,18,0.84) !important}}
   </style>
   <section id="workspace">
-    <div class="view-actions"><button id="edit">← Edit search</button><div class="view-actions-right">${snapshotItems.length ? `<button id="toggleSources" aria-expanded="false" aria-controls="sourcesDrawer">3D Sources (${snapshotItems.length})</button>` : ''}<button id="detail">Specialist details ↗</button></div></div>
-    <div id="sourcesDrawer" class="ed-sources-drawer" hidden><div id="sourcesStageMount" class="aegis-sources"></div></div>
+    <div class="view-actions"><button id="edit">← Edit search</button><div class="view-actions-right">${snapshotItems.length ? `<button id="toggleSources" aria-expanded="false" aria-controls="readIndex">All read (${snapshotItems.length})</button>` : ''}<button id="detail">Specialist details ↗</button></div></div>
+    <div id="readIndex" class="ed-read-index" hidden><details class="aegis-sources" open><summary>All read (${snapshotItems.length})</summary><p>Hover a row to focus it in the background field. Qualified citations remain in Brief and Sources.</p><ol id="readIndexList"></ol></details></div>
     <div id="content"></div>
   </section>
   <dialog id="dialog" aria-labelledby="dialogTitle"><header><h2 id="dialogTitle"></h2><button aria-label="Close">×</button></header><div id="dialogBody"></div></dialog>`;
@@ -61,6 +64,20 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
     host.remove();
     return;
   }
+  // Inject translucency overrides after desk.css/reading.css so the persistent
+  // full-page 3D world breathes visibly behind Brief, Sources, Trace, and Method.
+  const fieldOverride = document.createElement('style');
+  fieldOverride.textContent = `
+    :host{background:transparent !important;position:relative;z-index:1}
+    #workspace{background:linear-gradient(90deg,rgba(8,11,16,0.68) 0%,rgba(8,11,16,0.38) 56%,rgba(8,11,16,0.18) 100%) !important}
+    #workspace .scope,#workspace .spread,#workspace #content,#workspace #pane{background:transparent !important}
+    #workspace .sections{background:rgba(8,11,16,0.58) !important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+    #workspace #reader{background:rgba(12,16,23,0.62) !important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+    #workspace #plot{background:rgba(10,14,20,0.48) !important}
+    #workspace .view-actions{background:rgba(8,11,16,0.5) !important;backdrop-filter:blur(6px)}
+    @media(max-width:840px){#workspace{background:rgba(8,11,16,0.8) !important}}
+  `;
+  shadow.append(fieldOverride);
   dispose?.();
   const dialog = shadow.querySelector('#dialog');
   dialog.querySelector('button').onclick = () => dialog.close();
@@ -82,6 +99,7 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
     original.hidden = reading;
     if (footer) footer.hidden = reading;
     restore.hidden = reading;
+    if (!reading) window.AegisField?.setReaderState?.({ tab: '', activeUrl: '' });
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   restore.onclick = () => switchView(true);
@@ -99,52 +117,37 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
 
   document.body.append(restore);
   let close;
-  let stageCtrl = null;
-  let stageLoading = false;
   const toggleSources = shadow.querySelector('#toggleSources');
-  const sourcesDrawer = shadow.querySelector('#sourcesDrawer');
-  const sourcesMount = shadow.querySelector('#sourcesStageMount');
-  if (toggleSources && sourcesDrawer && sourcesMount) {
-    // Keep a fallback accessible list inside the drawer if WebGL2 fails.
-    const fallbackList = document.createElement('ol');
-    for (const item of snapshotItems) {
-      let parsed;
-      try { parsed = new URL(item.url); } catch { continue; }
-      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) continue;
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = parsed.href;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = item.title || parsed.hostname;
-      const hostLabel = document.createElement('small');
-      hostLabel.textContent = ' · ' + parsed.hostname;
-      li.append(a, hostLabel);
-      fallbackList.appendChild(li);
-    }
-    sourcesMount.appendChild(fallbackList);
-    toggleSources.onclick = async () => {
-      const open = sourcesDrawer.hidden;
-      sourcesDrawer.hidden = !open;
-      toggleSources.setAttribute('aria-expanded', String(open));
-      if (open && !stageCtrl && !stageLoading) {
-        stageLoading = true;
-        try {
-          const mod = await import('./source-stage.js');
-          if (version !== generation) return;
-          stageCtrl = await mod.mountSourceStage(sourcesMount, {
-            items: snapshotItems,
-            harvest: sourceSnapshot?.harvest || null,
-            report: data,
-          });
-        } catch {
-          sourcesMount.classList.add('mode-list');
-        } finally {
-          stageLoading = false;
-        }
-      } else if (open && stageCtrl) {
-        stageCtrl.resize?.();
+  const readIndex = shadow.querySelector('#readIndex');
+  const readIndexList = shadow.querySelector('#readIndexList');
+  if (toggleSources && readIndex && readIndexList) {
+    import('./evidence-field.js').then((mod) => {
+      const { rows } = mod.classifySources(snapshotItems, data);
+      readIndexList.replaceChildren();
+      for (const row of rows) {
+        const li = document.createElement('li');
+        li.setAttribute('data-status', row.status);
+        const a = document.createElement('a');
+        a.href = row.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = row.title;
+        const small = document.createElement('small');
+        const tag = row.status === 'qualified' ? ' · Qualified' : row.status === 'retained' ? ' · Retained' : row.status === 'filtered' ? ' · Filtered' : '';
+        small.textContent = row.publisher + tag;
+        li.addEventListener('pointerenter', () => window.AegisField?.focusSource?.(row.url));
+        li.addEventListener('focusin', () => window.AegisField?.focusSource?.(row.url));
+        li.addEventListener('pointerleave', () => window.AegisField?.focusSource?.(''));
+        li.addEventListener('focusout', () => window.AegisField?.focusSource?.(''));
+        li.append(a, small);
+        readIndexList.appendChild(li);
       }
+      window.AegisField?.setData?.(snapshotItems, sourceSnapshot?.harvest || undefined, data);
+    }).catch(() => {});
+    toggleSources.onclick = () => {
+      const open = readIndex.hidden;
+      readIndex.hidden = !open;
+      toggleSources.setAttribute('aria-expanded', String(open));
     };
   }
   try {
@@ -158,14 +161,14 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
       marks.length ? 'Sources' : 'Brief',
     );
   } catch (error) {
-    stageCtrl?.dispose?.();
+    window.AegisField?.setReaderState?.({ tab: '', activeUrl: '' });
     switchView(false);
     host.remove();
     restore.remove();
     throw error;
   }
   dispose = () => {
-    stageCtrl?.dispose?.();
+    window.AegisField?.setReaderState?.({ tab: '', activeUrl: '' });
     switchView(false);
     close();
     host.remove();

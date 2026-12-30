@@ -609,13 +609,7 @@
         currentScanData = result;
         window.openAegisReader?.(result,'topic',query);
         if (progress) {
-          progress.finish(() => {
-            renderScanResults(result);
-            setTimeout(() => {
-              const m = document.getElementById('trendingProgressMount');
-              if (m) m.innerHTML = '';
-            }, 1000);
-          });
+          progress.finish(() => renderScanResults(result));
         } else {
           renderScanResults(result);
         }

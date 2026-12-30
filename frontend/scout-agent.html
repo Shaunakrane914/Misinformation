@@ -536,15 +536,17 @@
         console.error('[Scout 2.0] Analysis error:', err);
         if (statusVal) { statusVal.textContent = 'ERROR'; statusVal.style.color = 'var(--rose)'; }
         if (progress) progress.error(err.message);
-        root.innerHTML = `
-          <div class="intel-section ae-reveal" style="border-color:rgba(244,63,94,0.4);">
-            <div style="color:var(--rose);font-weight:700;margin-bottom:8px;">Research Acquisition Error</div>
-            <div style="color:var(--text-muted);font-size:0.86rem;line-height:1.6;">
-              Unable to complete multi-channel research query for <strong>${esc(rawInput)}</strong>: ${esc(err.message)}.
-              A timeout is not proof that the backend is down. Server work may still continue; avoid repeated submissions.
-            </div>
+        const errBox = document.createElement('div');
+        errBox.className = 'intel-section ae-reveal';
+        errBox.style.borderColor = 'rgba(244,63,94,0.4)';
+        errBox.innerHTML = `
+          <div style="color:var(--rose);font-weight:700;margin-bottom:8px;">Research Acquisition Error</div>
+          <div style="color:var(--text-muted);font-size:0.86rem;line-height:1.6;">
+            Unable to complete multi-channel research query for <strong>${esc(rawInput)}</strong>: ${esc(err.message)}.
+            A timeout is not proof that the backend is down. Server work may still continue; avoid repeated submissions.
           </div>
         `;
+        root.prepend(errBox);
       } finally {
         btn.innerHTML = `
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>

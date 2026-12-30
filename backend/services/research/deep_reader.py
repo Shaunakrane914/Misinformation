@@ -340,7 +340,7 @@ class DeepReader:
         ranked_candidates: List[EvidenceItem],
         max_reads: int = 15,
         timeout_per_read: float = 6.0,
-        *, service=None, max_concurrency: Optional[int] = None, attempt_ids=None,
+        *, service=None, max_concurrency: Optional[int] = None, attempt_ids=None, on_capture=None,
     ) -> Tuple[List[EvidenceItem], Dict[str, Any]]:
         """
         Deep-reads top diverse candidates using bounded concurrency and caching.
@@ -593,6 +593,11 @@ class DeepReader:
                             telemetry["successful"] += 1
                             telemetry["total_chars_read"] += len(content_body)
                             telemetry["read_urls"].append(orig_item.canonical_url)
+                            if on_capture is not None:
+                                try:
+                                    on_capture(orig_item)
+                                except Exception:
+                                    pass
                         else:
                             orig_item.read_status = "EMPTY_CONTENT" if transport_success else "FAILED"
                             telemetry["failed"] += 1

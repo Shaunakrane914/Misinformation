@@ -118,6 +118,12 @@ async function tests() {
     assert(html.includes('AegisResearch.run('));
     assert(!/AbortSignal.timeout\((25000|35000)\)/.test(html));
   }
+  const trendingHtml = fs.readFileSync(path.resolve(__dirname, '../../frontend/trending-agent.html'), 'utf8');
+  assert(!/trendingProgressMount[\s\S]{0,80}innerHTML\s*=\s*['"]['"]/.test(trendingHtml), 'Trending must keep fetched articles visible after completion');
+  const scoutHtml = fs.readFileSync(path.resolve(__dirname, '../../frontend/scout-agent.html'), 'utf8');
+  assert(!/catch\s*\(err\)\s*\{[\s\S]{0,260}root\.innerHTML\s*=/.test(scoutHtml), 'Scout must preserve fetched articles on error');
+  const brandHtml = fs.readFileSync(path.resolve(__dirname, '../../frontend/brandshield-agent.html'), 'utf8');
+  assert(!/catch\s*\(err\)\s*\{[\s\S]{0,260}container\.innerHTML\s*=/.test(brandHtml), 'BrandShield must preserve fetched articles on error');
   console.log('AGENT RESEARCH CLIENT CONTRACTS PASSED');
 }
 tests().catch(error => { console.error(error); process.exitCode = 1; });

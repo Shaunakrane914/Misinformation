@@ -575,3 +575,95 @@ def test_default_live_run_follows_eligible_articles_beyond_the_first_batch():
     assert len(set(url for url, *_ in world.reads)) == 19
     assert LIVE.max_queries == STANDARD.max_queries
     assert LIVE.concurrency == STANDARD.concurrency
+
+
+def test_live_stream_sizes_http_budget_for_full_candidate_set(monkeypatch):
+    from unittest.mock import patch
+    from backend.application.research import harvest_pipeline
+    from backend.application.research.progress import live_article_stream, requested_research_profile
+    from backend.services.research.research_budget import ResearchBudget
+    from backend.services.research.research_models import ResearchRequest
+
+    monkeypatch.delenv("AEGIS_LOCAL_HIGH_VOLUME", raising=False)
+    monkeypatch.delenv("AEGIS_HARVEST_HTTP_CAP", raising=False)
+    seen = []
+
+    def fake_inner(request, budget, profile_name, http_budget):
+        seen.append((profile_name, http_budget.total, http_budget.per_host))
+        return {"ok": True}
+
+    with patch.object(harvest_pipeline, "_run_harvest_pipeline", side_effect=fake_inner):
+        tok_prof = requested_research_profile.set(None)
+        try:
+            tok_live = live_article_stream.set(True)
+            try:
+                harvest_pipeline.run_harvest_pipeline(ResearchRequest(target="OpenAI", domain="trending"), ResearchBudget(), "STANDARD")
+            finally:
+                live_article_stream.reset(tok_live)
+            tok_live = live_article_stream.set(False)
+            try:
+                harvest_pipeline.run_harvest_pipeline(ResearchRequest(target="OpenAI", domain="trending"), ResearchBudget(), "STANDARD")
+            finally:
+                live_article_stream.reset(tok_live)
+            monkeypatch.setenv("AEGIS_HARVEST_HTTP_CAP", "60")
+            tok_live = live_article_stream.set(True)
+            try:
+                harvest_pipeline.run_harvest_pipeline(ResearchRequest(target="OpenAI", domain="trending"), ResearchBudget(), "STANDARD")
+            finally:
+                live_article_stream.reset(tok_live)
+        finally:
+            requested_research_profile.reset(tok_prof)
+
+    assert seen[0] == ("STANDARD", 240, 48)
+    assert seen[1] == ("STANDARD", 80, 24)
+    assert seen[2] == ("STANDARD", 60, 48)
+
+
+def test_live_host_queue_waits_past_read_window_for_slow_same_host_article():
+    from dataclasses import replace
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.services.research.harvesting import _BudgetedService
+    from backend.services.research.research_profiles import get_research_profile
+
+    class SlowHostWorld:
+        def read(self, url, max_chars=None):
+            time.sleep(0.18 if url.endswith("/slow") else 0.01)
+            return {"status": "success", "content": ARTICLE_TEXT, "markdown": ARTICLE_TEXT, "url": url}
+
+    profile = replace(get_research_profile("QUICK"), read_window_seconds=0.04, host_concurrency=1, host_spacing_seconds=0.0)
+    svc = _BudgetedService(SlowHostWorld(), profile, float("inf"))
+    svc.wait_for_articles = True
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(svc.read, "https://same.example/slow")
+            time.sleep(0.02)
+            second = pool.submit(svc.read, "https://same.example/queued")
+            assert first.result()["status"] == "success"
+            assert second.result()["status"] == "success"
+    finally:
+        svc.close()
+
+
+def test_legacy_controller_streams_each_article_before_slow_batch_peer_finishes():
+    from dataclasses import replace
+    from backend.services.research.research_profiles import get_research_profile
+
+    world = build(articles=2, latencies=[0.02, 0.30], per_query=2)
+    profile = replace(get_research_profile("QUICK"), concurrency=2, read_window_seconds=0.02)
+    timestamps = []
+    started = time.monotonic()
+
+    def on_progress(event):
+        if "fetched_articles" in event:
+            timestamps.append((time.monotonic() - started, len(event["fetched_articles"])))
+
+    result = HarvestingEngine(world).run(
+        target="Acme Corp", domain="financial", agent_name="scout",
+        profile=profile, deadline=time.monotonic() + 0.02, controller="legacy",
+        wait_for_articles=True, progress=on_progress,
+    )
+    assert len(result.captures) == 2
+    first_seen = next((t for t, n in timestamps if n == 1), None)
+    second_seen = next((t for t, n in timestamps if n == 2), None)
+    assert first_seen is not None and second_seen is not None
+    assert second_seen - first_seen >= 0.12

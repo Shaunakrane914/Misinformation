@@ -496,9 +496,16 @@ class _BudgetedService:
             self.host_reads[host] += 1
             guard = self.host_locks.setdefault(host, threading.BoundedSemaphore(self.profile.host_concurrency))
         started = time.monotonic()
-        wait = max(0.0, min(self.deadline - started, remaining_timeout(self.profile.read_window_seconds)))
-        if not guard.acquire(timeout=wait):
-            return {"status": "failed", "failure_kind": "TIMEOUT", "error": "Host queue deadline exhausted"}
+        if self.wait_for_articles:
+            # Do not drop queued same-host reads while an earlier slow read is active.
+            while not guard.acquire(timeout=0.1):
+                with self.lock:
+                    if self.closed:
+                        return {"status": "failed", "failure_kind": "TIMEOUT", "error": "Harvest closed before read start"}
+        else:
+            wait = max(0.0, min(self.deadline - started, remaining_timeout(self.profile.read_window_seconds)))
+            if not guard.acquire(timeout=wait):
+                return {"status": "failed", "failure_kind": "TIMEOUT", "error": "Host queue deadline exhausted"}
         try:
             with self.lock:
                 spacing = max(0.0, self.profile.host_spacing_seconds - (time.monotonic() - self.last_host_start.get(host, 0)))
@@ -554,7 +561,9 @@ class HarvestingEngine:
         if profile.name == "LIVE":
             from backend.services.research.research_profiles import STANDARD
             planned_reserve = STANDARD.max_reads - 2  # two reference slots
-        reserve_reading_capacity(planned_reserve * 3)
+            reserve_reading_capacity(max(planned_reserve * 3, 120))
+        else:
+            reserve_reading_capacity(planned_reserve * 3)
         output = HarvestResult(profile=profile.to_dict())
         telemetry = output.read_telemetry = {"attempted": 0, "successful": 0, "failed": 0, "cached": 0,
             "total_chars_read": 0, "read_urls": [], "acquisition_attempts": [], "candidate_selection_audit": []}
@@ -875,7 +884,7 @@ class HarvestingEngine:
                 submitted_query_ids=submitted_query_ids, request=request, refine_topics=refine_topics)
 
         def read_available(max_additional_reads=None):
-            nonlocal wrapper_count, discovery_count, raw_chars
+            nonlocal wrapper_count, discovery_count
             read_cutoff = (profile.max_reads if max_additional_reads is None else
                            min(profile.max_reads, telemetry["attempted"] + max_additional_reads))
             while time.monotonic() < reading_deadline and telemetry["attempted"] < read_cutoff:
@@ -933,19 +942,14 @@ class HarvestingEngine:
                 if adaptive_controller:
                     adaptive_controller.record("READ_BATCH", candidate_ids=[item.id for item in selected],
                         attempt_count_before=telemetry["attempted"], attempt_cap=profile.max_reads)
-                captures, observed = self.reader.deep_read(selected, max_reads=len(selected), timeout_per_read=window,
-                                                         service=service, max_concurrency=profile.concurrency)
-                for name in ("attempted", "successful", "failed", "cached", "total_chars_read"):
-                    telemetry[name] += observed.get(name, 0)
-                for name in ("read_urls", "acquisition_attempts", "candidate_selection_audit"):
-                    telemetry[name].extend(observed.get(name, []))
-                for item in captures:
+                def _record_capture(item):
+                    nonlocal raw_chars
                     key = source_url_key(item.canonical_url)
                     if key in captured:
-                        continue
+                        return
                     if raw_chars + len(item.content) > profile.max_capture_chars:
                         discarded["RAW_CAPTURE_STORAGE_CAP"] += 1
-                        continue
+                        return
                     captured.add(key)
                     raw_chars += len(item.content)
                     item.metadata["raw_source_type"] = raw_source_type(item)
@@ -955,6 +959,20 @@ class HarvestingEngine:
                         adaptive_controller.observe(item)
                     for child in self._observed_children(item, target, domain, output.rejected):
                         add(child)
+                    if wait_for_articles:
+                        emit("HARVEST_READING")
+
+                captures, observed = self.reader.deep_read(
+                    selected, max_reads=len(selected), timeout_per_read=window,
+                    service=service, max_concurrency=profile.concurrency,
+                    on_capture=_record_capture if wait_for_articles else None,
+                )
+                for name in ("attempted", "successful", "failed", "cached", "total_chars_read"):
+                    telemetry[name] += observed.get(name, 0)
+                for name in ("read_urls", "acquisition_attempts", "candidate_selection_audit"):
+                    telemetry[name].extend(observed.get(name, []))
+                for item in captures:
+                    _record_capture(item)
                 # Feed-declared hubs are observed fallbacks after failed opaque
                 # wrapper resolution, never guessed /news or article slugs.
                 from backend.services.research.publisher_links import failed_feed_publisher_hubs

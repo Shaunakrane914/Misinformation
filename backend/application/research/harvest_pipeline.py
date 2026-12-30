@@ -33,10 +33,19 @@ def run_harvest_pipeline(request, budget, profile_name):
         and getattr(request, "domain", "") in {"financial", "brand", "personal", "trending"}
     ):
         profile_name = "EXTENDED"
+    from backend.application.research.progress import live_article_stream, requested_research_profile
     profile = get_research_profile(profile_name)
     cap = {"QUICK": 40, "STANDARD": 80, "DEEP": 120, "EXTENDED": 450}[profile.name]
-    cap = min(cap, max(1, int(os.getenv("AEGIS_HARVEST_HTTP_CAP", str(cap)))))
     per_host = 60 if profile.name == "EXTENDED" else 24
+    disabled_early = budget.max_deep_reads <= 0 or budget.max_candidates <= 0
+    if (live_article_stream.get() and requested_research_profile.get() is None
+            and profile.name == "STANDARD" and not getattr(request, "source_url", None)
+            and not disabled_early):
+        # Match the default LIVE profile (up to 60 reads plus redirects/robots/fallbacks)
+        # while still honoring any explicit AEGIS_HARVEST_HTTP_CAP ceiling.
+        cap = 240
+        per_host = 48
+    cap = min(cap, max(1, int(os.getenv("AEGIS_HARVEST_HTTP_CAP", str(cap)))))
     http_budget = PublicRequestBudget(total=cap, per_host=per_host)
     try:
         with public_request_budget(http_budget):

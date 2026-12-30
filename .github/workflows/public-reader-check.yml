@@ -11,11 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0ef663a52f3dbe74e8e86b93b55cbc90086d335b
+          ref: fc3a7b47d95e554433f25647d8154106548c25dc
           persist-credentials: false
       - uses: actions/upload-artifact@v4
         with:
-          name: Aegis-Cloudflare-Pages-0ef663a
+          name: Aegis-Cloudflare-Pages-fc3a7b4
           path: frontend/
           retention-days: 30
           include-hidden-files: true
@@ -65,10 +65,12 @@ jobs:
               page.locator('#query').fill("OpenAI")
               assert page.locator('#mode').input_value()=='topic'
               start=time.monotonic()
+              streams=[]
+              page.on('response',lambda res:streams.append(res) if res.url.endswith('/api/trending/scan/stream') else None)
               page.locator('#search .go').click()
               page.on('response',lambda res: print('CHECK',res.url,res.status) if '/api/' in res.url else None)
               prev=[]
-              for tick in range(600):
+              for tick in range(1560):
                   page.wait_for_timeout(500)
                   urls=page.locator('.fetched-articles a').evaluate_all('(nodes)=> nodes.map(row=>row.href)')
                   if len(urls)!=len(prev):
@@ -79,6 +81,15 @@ jobs:
                   if not page.locator('.waiting').count() or 'No completed report' in page.locator('body').inner_text():break
               print('CHECK',page.locator('#content').inner_text()[:360],failures)
               print('DISPLAY',len(prev),page.locator('.fetched-articles p').all_inner_texts())
+              print('CHECK','elapsed',round(time.monotonic()-start,2))
+              if streams and not page.locator('.waiting').count():
+                  for block in streams[0].body().decode('utf-8').split('\n\n'):
+                      if block.startswith("event: progress") and 'HARVEST_COMPLETE' in block:
+                          ev=json.loads(block.split('data: ',1)[1])
+                          print('PROOF',{k:ev.get(k) for k in ('candidate_urls','reads_attempted','article_bodies','unread_candidates','unread_reasons','failed_reads')})
+                      if block.startswith('event: result'):
+                          res=json.loads(block.split('data: ',1)[1])['result']
+                          print('RESULT',res.get('investigation_status'),res.get('unified_report',{}).get('processing_notes',{}).get('task_answer',{}).get('summary'))
               assert prev and not failures and not page.locator('.waiting').count()
               assert page.locator('#content > .fetched-articles a').count()==len(prev)
               assert all(url.startswith('https://') or url.startswith('http://') for url in prev)

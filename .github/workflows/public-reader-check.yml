@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  product:
+  feeds:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -30,51 +30,14 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          def investigate(kind,q):
-              route, data={
-                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
-                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
-                  'brand':('/brandshield/scan',dict(brand_name=q)),
-                  'person':('/personal/scan',dict(name=q))
-              }[kind]
-              r=check(api+'/api'+route,data)
-              report=r.get("unified_report") or {}
-              notes=report.get('processing_notes') or {}
-              a=notes.get('task_answer') or {}
-              obs=a.get('observations') or []
-              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
-              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
-              if kind in ('brand','stock') or not obs:
-                  seen=set()
-                  def inspect(x):
-                      if not isinstance(x,dict):return
-                      for k,v in x.items():
-                          if k in ['read_urls','rejected','discovery_funnel','candidate_selection_audit','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
-                              if k in seen: continue
-                              seen.add(k)
-                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
-                                  for row in v[:15]:
-                                      if isinstance(row,dict):
-                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
-                              else: print('TRACE',k,str(v)[:3000])
-                          elif isinstance(v,dict):inspect(v)
-                  inspect(r)
-                  print('KEYS',list(r.get('retrieval_trace') or {}))
-              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
-              if kind=='trend':
-                  from datetime import datetime, timezone, timedelta
-                  from email.utils import parsedate_to_datetime
-                  def recent(x):
-                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
-                      except Exception:
-                          try:t=parsedate_to_datetime(x)
-                          except Exception:return False
-                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
-                  valid=valid and all(recent(o.get('published_at')) for o in obs)
-              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
-              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
-              return valid
-          print("READY",check(api+"/api/healthz").get("status"))
-          ok=investigate('brand','Samsung Galaxy S24')
-          print('AUDIT',ok)
-          assert ok
+          import re
+          for url in ['https://arstechnica.com/tag/openai/feed/','https://www.theverge.com/rss/openai/index.xml','https://the-decoder.com/tag/openai/feed/','https://www.techradar.com/feeds/tag/openai','https://venturebeat.com/tag/openai/feed/','https://www.macrumors.com/guide/openai/feed/','https://siliconangle.com/tag/openai/feed/','https://www.theverge.com/rss/index.xml']:
+              row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':20000})
+              page=row.get('page_metadata') or {}
+              links=page.get('observed_links') or []
+              hits=[x for x in links if 'openai' in (x.get('text','')+' '+x.get('url','')).lower()]
+              print('RESULT',url,row.get('status'),row.get('failure_kind'),page.get('content_scope'),len(links),len(hits),[(x.get('text','')[:40],x.get('published')) for x in hits[:2]])
+              if hits:
+                  child=check(api+'/api/agent-reach/read',{'url':hits[0]['url'],'max_chars':20000})
+                  p=child.get('page_metadata') or {}
+                  print('PROOF',hits[0]['url'],child.get('status'),p.get("body_kind"),p.get('published'),len(child.get('content','')),str(child.get('content','')).lower().count('openai'))

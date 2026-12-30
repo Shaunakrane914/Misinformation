@@ -510,6 +510,8 @@ def test_planned_index_and_observed_disclosure_get_slots_amid_article_supply(mon
     index = next(s.canonical_url for s in planned_source_reads(plan) if s.query_class == "issuer_documents")
     release = "https://www.apple.com/newsroom/2026/10/quarter-results/"
     world = build(articles=30, search_latency=0.01)
+    for lead in world.leads:
+        lead["title"] = lead["title"].replace("Acme Corp", "Apple (AAPL)")
     world.pages[index] = {"article": False, "latency": 0.12, "ok": True, "text": "Quarterly results directory " * 20}
     world.pages[release] = {"latency": 0.01, "ok": True, "text": ARTICLE_TEXT.replace("Acme Corp", "Apple")}
     original = world.read
@@ -526,5 +528,6 @@ def test_planned_index_and_observed_disclosure_get_slots_amid_article_supply(mon
         profile="QUICK", controller="pipelined_v1", source_plan=plan)
     urls = [url for url, *_ in world.reads]
     assert index in urls and release in urls
+    assert any("news" in url and ".example/" in url for url in urls)
     assert len(urls) <= get_research_profile("QUICK").max_reads
     assert any(item.canonical_url == release and item.content for item in result.captures)

@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  sources:
+  claims:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -20,8 +20,8 @@ jobs:
               try:
                   req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
                       headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=115) as res:
-                      body=res.read(4000000)
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
                       print(url,res.status,round(time.monotonic()-started,2))
                       if url.startswith(front):
                           print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
@@ -30,15 +30,95 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          for url in ['https://www.apple.com/newsroom/archive/','https://www.apple.com/newsroom/archive/?topic=financial-results','https://www.apple.com/newsroom/archive/?page=2','https://www.apple.com/newsroom/sitemap.xml','https://www.apple.com/newsroom/','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+defect&format=rss','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+refund&format=rss','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+consumer+complaints&format=rss']:
-              row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
-              page=row.get('page_metadata') or {}
-              links=page.get('observed_links') or []
-              print('SOURCE',url,row.get('status'),row.get('failure_kind'),len(row.get('content') or ''),page.get('content_scope'),len(links),row.get('backend'))
-              if 'apple.com' in url:
-                  print('EARNINGS',[x.get('url') for x in links if 'results' in str(x.get('url')) or 'financial' in str(x.get('url'))][:4], [x.get('text','')[:30] for x in links[:3]])
-              else:
-                  import urllib.parse as parse
-                  for item in links[:5]:
-                      real=parse.parse_qs(parse.urlsplit(item['url']).query).get('url',[item['url']])[0]
-                      print('LINKS',item.get('text','')[:95],real[:175])
+          isro="https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html"
+          about="https://openai.com/about/"
+          def verify(q,url,expected,host):
+              data={'claim_text':q}
+              if url:data['source_url']=url
+              raw=check(api+'/api/claims/verify',data)
+              rows=raw.get('supporting_evidence' if expected=='TRUE' else 'refuting_evidence') or []
+              print('VERDICT',q,raw.get('verdict'),raw.get('verification_status'),[(x.get('url'),str(x.get('text'))[:90]) for x in rows[:1]])
+              return raw.get('verdict')==expected and any(x.get('url','').split('?')[0]==host and x.get('text') for x in rows)
+          out=[]
+          for url,snippet in [(about,"research and deployment"),(isro+'?utm_source=chatgpt.com','2023')]:
+              r=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
+              out.append(r.get("status")=="success" and snippet in str(r.get("content") or r.get("markdown")))
+              print("READER",url,out[-1])
+          out.extend([
+              verify('OpenAI describes itself as an AI research and deployment company on its About page at '+about+'.',None,'TRUE',about),
+              verify("Did India's Chandrayaan-3 land on the Moon on 23 August 2023? Show me the original ISRO source.",None,'TRUE',isro),
+              verify('Chandrayaan-3 landed on the Moon on 23 August 2022.',None,'FALSE',isro),
+              verify('Chandrayaan-3 landed on the Moon on 23 August 2023.',isro+'?utm_source=chatgpt.com','TRUE',isro)])
+          print('AUDIT',out)
+          assert all(out)
+  browser:
+    needs: claims
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 43ab5efd018d6a043ebe59352c1241011c39a546
+          persist-credentials: false
+      - run: python -m pip install playwright
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          isro="https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html"
+          about="https://openai.com/about/"
+          def verify(q,url,expected,host):
+              data={'claim_text':q}
+              if url:data['source_url']=url
+              raw=check(api+'/api/claims/verify',data)
+              rows=raw.get('supporting_evidence' if expected=='TRUE' else 'refuting_evidence') or []
+              print('VERDICT',q,raw.get('verdict'),raw.get('verification_status'),[(x.get('url'),str(x.get('text'))[:90]) for x in rows[:1]])
+              return raw.get('verdict')==expected and any(x.get('url','').split('?')[0]==host and x.get('text') for x in rows)
+          from playwright.sync_api import sync_playwright
+          import shutil
+          matched=[]
+          for path in ['/index.html','/agents.html','/edition/app.js','/edition/missions.js','/edition/report.js','/edition/desk.js','/agent-research-client.js','/research-agent.html','/submit.html','/personal-watch-agent.html','/brandshield-agent.html']:
+              try:
+                  remote=urllib.request.urlopen(front+path,timeout=15).read()
+                  same=remote==pathlib.Path("frontend"+path).read_bytes()
+              except Exception: same=False
+              matched.append(same)
+              print("PARITY",path,same)
+          with sync_playwright() as browser:
+              chrome=browser.chromium.launch(executable_path=shutil.which("google-chrome"),headless=True)
+              page=chrome.new_page()
+              page.on('pageerror',lambda e: print('PAGE_ERROR',str(e)[:150]))
+              page.goto(front,wait_until="domcontentloaded")
+              page.locator('#query').fill(about)
+              assert page.locator('#mode').input_value()=='link'
+              page.locator('#search .go').click()
+              page.locator('#delegate').click(timeout=70000)
+              assert page.locator('#followSource').input_value()==about
+              print("HANDOFF",len(page.locator('#followText').input_value()),page.locator('#followSource').input_value())
+              page.locator('#followText').fill("OpenAI describes itself as an AI research and deployment company on its About page.")
+              with page.expect_response(lambda response: '/api/claims/verify' in response.url and response.request.method=='POST',timeout=100000) as info:
+                  page.locator('#followTask button').click()
+              print("BROWSER",info.value.status,info.value.json().get('verdict'))
+              page.get_by_text("The supplied page contains this statement.",exact=True).first.wait_for(timeout=15000)
+              print("DISPLAY",True)
+              chrome.close()
+          print('PARITY_COUNT',sum(matched),len(matched))
+          assert all(matched)

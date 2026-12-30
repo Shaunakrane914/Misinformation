@@ -437,6 +437,7 @@
       try {
         const data = await window.AegisResearch.run('/api/personal/scan', payload, activeProgressBar);
         currentData = data;
+        if (activeProgressBar) activeProgressBar.setReport?.(data);
         window.openAegisReader?.(data,'person',name);
         renderDashboard(data);
         if (activeProgressBar) activeProgressBar.finish();

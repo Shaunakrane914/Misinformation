@@ -110,6 +110,8 @@ async function tests() {
   const report = new Node();
   articles.attach(report);
   assert.equal(report.children[0], host.children[0]);
+  assert.equal(articles.getSnapshot().items.length, 2);
+  articles.setReport({ unified_report: { processing_notes: { task_answer: { observations: [] } } } });
   delete global.document;
 
   for (const file of ['scout-agent.html', 'trending-agent.html', 'brandshield-agent.html', 'personal-watch-agent.html']) {

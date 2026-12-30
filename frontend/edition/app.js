@@ -602,6 +602,7 @@ async function step(run) {
     const report = project(data, kind, saved ? data.unified_report?._meta?.query || 'Saved report' : q);
     report.events = events;
     for (const event of pendingArticles.splice(0)) articles?.update(event);
+    articles?.setReport?.(data);
     report.fetchedArticles = articles;
     if (report.saved) window.AegisHistory.remember(report.r);
     else if (data.claim_id) window.AegisHistory.rememberClaim({ ...data, claim_text: q });

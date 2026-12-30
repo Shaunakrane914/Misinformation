@@ -6,45 +6,111 @@
   const PHASES = { accepted: 0, analysis: 1, report: 2 };
   const LABELS = { accepted: 'Request accepted', analysis: 'Running agent research', report: 'Assembling the report' };
   const api = path => typeof root.getAegisApiUrl === 'function' ? root.getAegisApiUrl(path) : path;
+  const scriptBase = (typeof document !== 'undefined' && document.currentScript?.src)
+    ? document.currentScript.src
+    : (typeof location !== 'undefined' && location.href ? location.href : '');
+  let sourceStageModulePromise = null;
+
+  function ensureSourceStageCss() {
+    if (typeof document === 'undefined' || !document.head?.appendChild || !scriptBase) return;
+    if (document.getElementById('aegis-source-stage-css')) return;
+    const link = document.createElement('link');
+    link.id = 'aegis-source-stage-css';
+    link.rel = 'stylesheet';
+    link.href = new URL('edition/source-stage.css', scriptBase).href;
+    document.head.appendChild(link);
+  }
+
+  function loadSourceStageModule() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || !document.head?.appendChild || !scriptBase) {
+      return Promise.resolve(null);
+    }
+    ensureSourceStageCss();
+    if (!sourceStageModulePromise) {
+      sourceStageModulePromise = import(new URL('edition/source-stage.js', scriptBase).href).catch(() => null);
+    }
+    return sourceStageModulePromise;
+  }
 
   // A separate list for each run. Search hits and feed summaries never enter it.
   function createArticleList(host) {
     const seen = new Set();
+    const collected = [];
+    let latestHarvest = null;
+    let latestReport = null;
+    let stage = null;
+    let stageRequested = false;
+    let stageDisposed = false;
     let section, heading, list, note;
-    function update(event) {
-      if (!host || !Array.isArray(event.fetched_articles)) return;
-      for (const row of event.fetched_articles) {
-        let url;
-        try { url = new URL(row?.url); } catch { continue; }
-        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || seen.has(url.href)) continue;
-        if (!section) {
-          section = document.createElement('details');
-          section.className = 'fetched-articles';
-          section.open = true;
-          heading = document.createElement('summary');
-          heading.setAttribute('aria-live', 'polite');
-          note = document.createElement('p');
-          note.textContent = 'These pages have loaded. Aegis is still checking which ones answer your question.';
-          list = document.createElement('ol');
-          list.style.cssText = 'max-height:32vh;overflow:auto;padding:0 0 0 1.5rem;margin:.6rem 0';
-          section.append(heading, note, list);
-          host.appendChild(section);
-        }
-        const item = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = url.href;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = String(row.title || url.hostname);
-        const publisher = document.createElement('small');
-        publisher.textContent = ' · ' + url.hostname;
-        item.style.cssText = 'padding:.45rem 0;overflow-wrap:anywhere;line-height:1.45';
-        item.append(link, publisher);
-        list.appendChild(item);
-        seen.add(url.href);
-        heading.textContent = 'Fetched articles (' + seen.size + ')';
+
+    function syncStage() {
+      if (!section || stageDisposed) return;
+      if (stage) {
+        stage.setData(collected, latestHarvest, latestReport);
+        return;
       }
-      if (section && event.stage === 'HARVEST_COMPLETE') {
+      if (stageRequested || typeof window === 'undefined' || typeof document === 'undefined' || !document.head?.appendChild) return;
+      stageRequested = true;
+      loadSourceStageModule().then(mod => {
+        if (!mod?.mountSourceStage || stageDisposed || !section) return;
+        mod.mountSourceStage(section, {
+          items: collected,
+          harvest: latestHarvest,
+          report: latestReport,
+        }).then(ctrl => {
+          if (!ctrl) return;
+          if (stageDisposed) { ctrl.dispose(); return; }
+          stage = ctrl;
+          stage.setData(collected, latestHarvest, latestReport);
+        }).catch(() => {});
+      });
+    }
+
+    function update(event) {
+      if (!host) return;
+      if (event && event.phase === 'harvesting') {
+        latestHarvest = {
+          stage: event.stage,
+          reads_attempted: event.reads_attempted,
+          failed_reads: event.failed_reads,
+          unread_candidates: event.unread_candidates,
+          unread_reasons: event.unread_reasons,
+        };
+      }
+      if (Array.isArray(event?.fetched_articles)) {
+        for (const row of event.fetched_articles) {
+          let url;
+          try { url = new URL(row?.url); } catch { continue; }
+          if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || seen.has(url.href)) continue;
+          if (!section) {
+            section = document.createElement('details');
+            section.className = 'fetched-articles aegis-sources';
+            section.open = true;
+            heading = document.createElement('summary');
+            heading.setAttribute('aria-live', 'polite');
+            note = document.createElement('p');
+            note.textContent = 'Pages appear as they finish loading. Aegis is still checking which ones answer your question.';
+            list = document.createElement('ol');
+            section.append(heading, note, list);
+            host.appendChild(section);
+          }
+          const cleanRow = { url: url.href, title: String(row.title || url.hostname), publisher: row.publisher || url.hostname };
+          collected.push(cleanRow);
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.href = url.href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = cleanRow.title;
+          const publisher = document.createElement('small');
+          publisher.textContent = ' · ' + url.hostname;
+          item.append(link, publisher);
+          list.appendChild(item);
+          seen.add(url.href);
+          heading.textContent = 'Sources (' + seen.size + ')';
+        }
+      }
+      if (section && event?.stage === 'HARVEST_COMPLETE') {
         const reasons = event.unread_reasons || {};
         const limits = [
           ['HOST_READ_BUDGET_EXHAUSTED', 'publisher limit'],
@@ -60,13 +126,27 @@
           (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates +
             (limits.length ? ' (' + limits.join(', ') + ')' : '') + '.' : '');
       }
+      if (section) syncStage();
     }
     return {
       update,
+      setReport(reportData) {
+        latestReport = reportData || null;
+        if (section) syncStage();
+      },
+      getSnapshot() {
+        return { items: collected.slice(), harvest: latestHarvest ? { ...latestHarvest } : null };
+      },
       attach(destination, complete = true) {
         if (!section || !destination) return;
         if (!complete) note.textContent = 'Research stopped before the report was ready. These pages have not been verified.';
         destination.appendChild(section);
+        stage?.resize?.();
+      },
+      dispose() {
+        stageDisposed = true;
+        stage?.dispose?.();
+        stage = null;
       },
     };
   }
@@ -95,6 +175,7 @@
     const started = Date.now();
     const diagnostic = { phase: 'startup', analysis_id: 'Not assigned', last_backend_event: 'None', http_status: null };
     const articles = createArticleList(find('articles'));
+    root.__aegisLastRunArticles = () => articles.getSnapshot();
     const passes = new Map();
     const cancelListeners = [];
     let cancelled = false;
@@ -171,6 +252,9 @@
         if (typeof fn !== 'function') return;
         if (cancelled) fn();
         else cancelListeners.push(fn);
+      },
+      setReport(reportData) {
+        articles.setReport(reportData);
       },
       finish(callback) {
         find('overall').value = 3;

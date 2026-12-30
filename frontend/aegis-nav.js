@@ -205,7 +205,8 @@
   if(home)return;
   window.openAegisReader=(data,mode,query)=>{
     const marks=document.querySelector('.research-progress .marking')?.readTerms?.()||[];
-    import('./edition/specialist.js').then(m=>m.present(data,mode,query,marks))
+    const sourceSnapshot=window.__aegisLastRunArticles?.()||null;
+    import('./edition/specialist.js').then(m=>m.present(data,mode,query,marks,sourceSnapshot))
       .catch(error=>console.warn('Specialist reader unavailable. Original report remains available.',error));
   };
   document.addEventListener('DOMContentLoaded',()=>{

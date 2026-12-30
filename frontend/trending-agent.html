@@ -607,6 +607,7 @@
 
       if (result) {
         currentScanData = result;
+        if (progress) progress.setReport?.(result);
         window.openAegisReader?.(result,'topic',query);
         if (progress) {
           progress.finish(() => renderScanResults(result));

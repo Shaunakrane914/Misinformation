@@ -30,13 +30,15 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          for url in ['https://www.apple.com/newsroom/rss-feed.rss','https://www.apple.com/newsroom/2026/11/apple-reports-fourth-quarter-results/','https://techcrunch.com/tag/openai/feed/','https://openai.com/news/rss.xml','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+complaints&format=rss','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+defect&format=rss','https://www.mirrornow.in/gurugram-news/rohtak-consumer-commission-samsung-galaxy-s24-refund-ruling-article-156669707','https://timesofindia.indiatimes.com/city/gurgaon/a-rs-80000-samsung-galaxy-s24-develops-network-problems-within-9-months-and-remains-at-service-centre-rohtak-panel-orders-rs-48000-payout-after-company-fails-to-prove-customer-was-informed-of-repairs/articleshow/136714359.cms']:
+          for url in ['https://www.apple.com/newsroom/archive/','https://www.apple.com/newsroom/archive/?topic=financial-results','https://www.apple.com/newsroom/archive/?page=2','https://www.apple.com/newsroom/sitemap.xml','https://www.apple.com/newsroom/','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+defect&format=rss','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+refund&format=rss','https://www.bing.com/news/search?q=Samsung+Galaxy+S24+consumer+complaints&format=rss']:
               row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
               page=row.get('page_metadata') or {}
               links=page.get('observed_links') or []
-              print('SOURCE',url,row.get('status'),row.get('failure_kind'),len(row.get('text') or row.get('content') or ''),page.get('content_scope'),len(links),row.get('backend'))
-              print('LINKS',[(link.get('text','')[:80],link.get('published')) for link in links[:3]])
-              if 'apple.com/newsroom/rss' in url: print('EARNINGS',[x.get('url') for x in links if 'results' in str(x.get('url'))])
-              if 'techcrunch' in url and links:
-                  sub=check(api+'/api/agent-reach/read',{'url':links[0]['url'],'max_chars':50000})
-                  print('CHILD',sub.get('status'),sub.get('failure_kind'),len(sub.get('text') or sub.get('content') or ''))
+              print('SOURCE',url,row.get('status'),row.get('failure_kind'),len(row.get('content') or ''),page.get('content_scope'),len(links),row.get('backend'))
+              if 'apple.com' in url:
+                  print('EARNINGS',[x.get('url') for x in links if 'results' in str(x.get('url')) or 'financial' in str(x.get('url'))][:4], [x.get('text','')[:30] for x in links[:3]])
+              else:
+                  import urllib.parse as parse
+                  for item in links[:5]:
+                      real=parse.parse_qs(parse.urlsplit(item['url']).query).get('url',[item['url']])[0]
+                      print('LINKS',item.get('text','')[:95],real[:175])

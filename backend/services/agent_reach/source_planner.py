@@ -72,12 +72,13 @@ PUBLISHER_FEEDS = {
 ISSUER_DOCUMENT_INDEXES = {
     "lenovo": "https://investor.lenovo.com/en/financial/results.php",
     "infosys": "https://www.infosys.com/investors/reports-filings.html",
-    "apple": "https://investor.apple.com/investor-relations/default.aspx",
+    "apple": "https://www.apple.com/newsroom/sitemap.xml",
     "tatamotors": "https://cv.tatamotors.com/intimation-to-stock-exchanges",
 }
 
 # Topic-specific specialist discovery, not authoritative company statements.
 TOPIC_FEEDS = {
+    "openai": "https://techcrunch.com/tag/openai/feed/",
     "electricvehicles": "https://electrek.co/feed/",
     "factcheck": "https://www.snopes.com/feed/",
     "misinformation": "https://fullfact.org/feed/all/",
@@ -680,7 +681,9 @@ class SourcePlanningEngine:
                     "brand_risk", "SEARCH_INDEX_DISCOVERY", 0, "Find concrete suspect listings before generic company material."))
                 actions.insert(0, self._action(1, "web", "search", f'"{target}" impersonation',
                     "brand_abuse_reporting", "SEARCH_INDEX_DISCOVERY", 0, "Find attributable reports of brand abuse; keyword matches alone are not threats."))
-                for term in ("consumer complaints", "phishing", "counterfeit"):
+                # A single concrete angle per search keeps providers from
+                # interpreting a Boolean expression as a literal product name.
+                for term in ("phishing", "counterfeit", "consumer complaints", "defect"):
                     actions.insert(0, self._action(1, "news", "search", f'"{target}" {term}',
                         "brand_abuse_reporting", "SYNDICATED_SUMMARY", 0,
                         "Discover attributable abuse reporting rather than generic stock or product headlines."))

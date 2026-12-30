@@ -27,7 +27,7 @@ services:
       - key: ALLOWED_ORIGIN
         value: https://aegis-protocol-110.pages.dev,https://misinformation-1ouh.onrender.com
       - key: SEC_USER_AGENT
-        value: AegisProtocol shaunakrane914@gmail.com
+        sync: false
       - key: ADMIN_API_TOKEN
         sync: false
       - key: GEMINI_API_KEY

@@ -205,6 +205,19 @@ class SourceQualityEngine:
         # 2. Detect Official Corporate Domain
         is_official = _matches_registry(domain, self.official_domains.get(clean_target, set()))
 
+        # Resolve only exact, reviewed legal names and ticker aliases. Both
+        # the issuer catalog and this engine's registry must agree on the host.
+        if not is_official and clean_target and domain:
+            from backend.services.research.issuer_identity import resolve_issuer
+            issuer = resolve_issuer(registry_name.strip())
+            if issuer.get("status") == "RESOLVED_WITH_PROVENANCE":
+                approved = set(issuer.get("official_domains", []))
+                is_official = any(
+                    _matches_registry(domain, approved.intersection(
+                        self.official_domains.get(re.sub(r"[^a-z0-9]", "", alias.lower()), set())))
+                    for alias in issuer.get("aliases", [])
+                )
+
         # 3. Regulatory & Government Filings
         is_regulatory = _matches_registry(domain, REGULATORY_GOVERNMENT_DOMAINS)
         filing_markers = [

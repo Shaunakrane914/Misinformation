@@ -40,7 +40,7 @@ _OBJECTIVES = {
         "analyst outlook stock catalyst",
     ),
     "brand": (
-        "company strategy product launch",
+        "product complaints",
         "customer reviews complaints service",
         "product recall safety notice",
         "counterfeit scam impersonation",
@@ -254,6 +254,13 @@ def _read_priority(item, target, domain, host_counts, publisher_counts):
         matched = any(re.search(_SPECIALIST_SIGNALS[task], context, re.I)
                       for task in tasks if task in _SPECIALIST_SIGNALS)
         return (bool(tasks) and not matched, *ordinary)
+    if domain == "financial":
+        # Prefer observed disclosure links over unrelated issuer announcements.
+        # Sitemaps frequently supply a URL without anchor text.
+        disclosure = item.query_class == "observed_issuer_document" and bool(re.search(
+            r"quarter|earnings|financial.results|annual.report|filing",
+            item.title + " " + urlsplit(item.canonical_url).path, re.I))
+        return (ordinary[0], not disclosure, *ordinary[1:])
     if domain != "trending":
         return ordinary
     target_words = set(re.findall(r"[^\W_]+", str(target).casefold(), re.UNICODE))
@@ -261,7 +268,7 @@ def _read_priority(item, target, domain, host_counts, publisher_counts):
     # an otherwise off-topic headline appear to discuss the subject.
     lead_words = set(re.findall(r"[^\W_]+", str(item.title).casefold(), re.UNICODE))
     hits = len(target_words & lead_words)
-    return (ordinary[0], publisher_counts[_observed_publisher(item)], -hits, *ordinary[1:])
+    return (ordinary[0], ordinary[1], publisher_counts[_observed_publisher(item)], -hits, *ordinary[2:])
 
 
 def _unread_wrapper_hubs(candidates, seen_urls, limit=2):
@@ -919,6 +926,12 @@ class HarvestingEngine:
             # its counters and schedules reads concurrently with discovery.
             if source_url and pipeline is None:
                 read_available(1)
+            elif (seeds and pipeline is None and domain in {"financial", "trending"}
+                  and any(item.query_class in {"publisher_announcements", "issuer_documents"} for item in seeds)):
+                # Give validated feeds and their observed child articles a
+                # chance before search fan-out consumes the same HTTP budget.
+                # Keep at least half the slots for other publishers.
+                read_available(min(len(seeds) + 2, profile.max_reads // 2))
             # Small provider-bulkheaded waves rather than one giant worker queue.
             wave_size = 3 if adaptive_controller else min(6, max(3, profile.max_queries // 2))
             for offset in (range(0, len(queries), wave_size) if pipeline is None else ()):

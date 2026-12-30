@@ -74,7 +74,20 @@ def paragraph_role(text):
     return "SUBSTANTIVE_CANDIDATE"
 
 
+def reported_product_complaint(text):
+    """An attributed report of a specific problem, not a product feature or review."""
+    if re.search(r"\b(?:no|zero|without|not any)\s+(?:reports?|complaints?|issues?|problems?|defects?)\b", text, re.I):
+        return False
+    return bool(re.search(
+        r"\b(?:owners?|users?|customers?|buyers?|consumers?)\b[^.!?]{0,65}"
+        r"\b(?:complain(?:ed|ing|s)?|report(?:ed|ing|s)?|experienced|noticed)\b[^.!?]{0,110}"
+        r"\b(?:issues?|defects?|problems?|overheating|battery drain|wash(?:ed)?[- ]out|failures?|malfunctions?)\b",
+        text, re.I))
+
+
 def matches_objective(text, domain=""):
+    if domain == "brand" and reported_product_complaint(text):
+        return True
     if domain == "brand" and re.search(LOCAL_BRAND_ABUSE, text, re.I):
         return True
     if domain == "brand" and re.search(r"\b(?:giveaways?|sweepstakes|free gifts?)\b", text, re.I):

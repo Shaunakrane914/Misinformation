@@ -348,7 +348,7 @@ def public_statement_attribution(record, paragraph, target):
 
 
 def classify_passage(text, *, domain=""):
-    from backend.services.research.content_roles import LOCAL_BRAND_ABUSE, LOCAL_BRAND_WARNING, LOCAL_BRAND_NEGATION
+    from backend.services.research.content_roles import LOCAL_BRAND_ABUSE, LOCAL_BRAND_WARNING, LOCAL_BRAND_NEGATION, reported_product_complaint
     role = paragraph_role(text)
     if role != "SUBSTANTIVE_CANDIDATE":
         return role
@@ -364,6 +364,8 @@ def classify_passage(text, *, domain=""):
         return "PRODUCT_CATALOG"
     if re.search(r"\b(?:sponsored content|advertisement|paid promotion)\b", text, re.I):
         return "ADVERTISEMENT"
+    if domain == "brand" and reported_product_complaint(text):
+        return "CUSTOMER_COMPLAINT"
     if domain == "brand" and re.search(
         r"\b(?:I ordered|my order|never received|my refund|delivery delayed|customer complaints?|consumer complaints?|unresolved complaints?|consumer (?:disputes?|grievances?|panel|commission|forum|court))\b",
         text,

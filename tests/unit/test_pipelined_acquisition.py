@@ -561,3 +561,17 @@ def test_live_article_rejects_failed_reads_indexes_and_restricted_content():
     assert _live_article(row) is None
     row.metadata["read_success"] = False
     assert _live_article(row) is None
+
+
+def test_default_live_run_follows_eligible_articles_beyond_the_first_batch():
+    from backend.services.research.research_profiles import LIVE, STANDARD
+    world = build(articles=19, per_query=4)
+    events = []
+    result = HarvestingEngine(world).run(target="Acme Corp", domain="financial", agent_name="scout",
+        profile=LIVE, wait_for_articles=True, progress=events.append, controller="pipelined_v1")
+    assert len(result.captures) == 19 > STANDARD.max_reads
+    assert len(events[-1]["fetched_articles"]) == 19
+    assert events[-1]["unread_candidates"] == 0
+    assert len(set(url for url, *_ in world.reads)) == 19
+    assert LIVE.max_queries == STANDARD.max_queries
+    assert LIVE.concurrency == STANDARD.concurrency

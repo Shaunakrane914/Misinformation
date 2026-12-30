@@ -11,7 +11,7 @@ from dataclasses import replace
 from backend.application.research.contracts import (
     AdaptiveEvidence, Discovery, EscalatedEvidence, QueryPlan, RankedEvidence, ReadEvidence,
 )
-from backend.application.research.progress import live_article_stream, report_progress
+from backend.application.research.progress import live_article_stream, report_progress, requested_research_profile
 from backend.application.research.acquisition import IndependenceRankingStage
 from backend.application.research.assembly import CorpusAssemblyStage, DossierRegistrationStage, ResultPublicationStage
 from backend.application.research.synthesis import PassageAnalysisStage, GroundedSynthesisStage, EvidenceGraphStage
@@ -113,6 +113,12 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     reference_background = None
     reserve = 2 if profile.max_reads >= 6 and not request.source_url else 0
     harvest_profile = replace(profile, max_reads=profile.max_reads - reserve)
+    # Only the default interactive plan follows the full candidate set.
+    # Explicit profiles and caller-reduced budgets keep their original caps.
+    from backend.services.research.research_profiles import STANDARD, LIVE
+    if (live_article_stream.get() and requested_research_profile.get() is None
+            and profile == STANDARD and not request.source_url and not disabled):
+        harvest_profile = LIVE
     harvest = stage(labels[0], lambda: HarvestingEngine(agent_reach_service).run(
         target=request.target, domain=request.domain, intent=request.intent, agent_name=request.agent_name,
         profile=harvest_profile, deadline=started + timeout * .90, request=request,

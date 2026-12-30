@@ -548,7 +548,13 @@ class HarvestingEngine:
         # A broad search may fan out to several providers for every query.
         # Preserve up to half of the same total HTTP budget (and host slots)
         # for actual bodies, redirects and observed publisher continuation.
-        reserve_reading_capacity(profile.max_reads * 3)
+        # Expanding live read opportunities must not consume the discovery
+        # share or change the number of initial leads the planner admits.
+        planned_reserve = profile.max_reads
+        if profile.name == "LIVE":
+            from backend.services.research.research_profiles import STANDARD
+            planned_reserve = STANDARD.max_reads - 2  # two reference slots
+        reserve_reading_capacity(planned_reserve * 3)
         output = HarvestResult(profile=profile.to_dict())
         telemetry = output.read_telemetry = {"attempted": 0, "successful": 0, "failed": 0, "cached": 0,
             "total_chars_read": 0, "read_urls": [], "acquisition_attempts": [], "candidate_selection_audit": []}
@@ -562,7 +568,7 @@ class HarvestingEngine:
         output.retrieval_trace['research_context'] = routing_context.to_dict()
         discarded = Counter()
         discovery_publishers = Counter()
-        discovery_capacity = max(1, profile.max_candidates - profile.max_reads)
+        discovery_capacity = max(1, profile.max_candidates - planned_reserve)
         generated = diversified_queries(target, domain, intent, aliases,
             specialist_tasks=specialist_tasks if specialist_task_explicit else (),
             window_hours=params.get("trending_window_hours", 48.0))
@@ -659,6 +665,7 @@ class HarvestingEngine:
                         details["failed_reads"] = telemetry["failed"]
                         if stage == "HARVEST_COMPLETE":
                             details["unread_candidates"] = output.metrics.get("eligible_candidates_unread", 0)
+                            details["unread_reasons"] = output.metrics.get("unread_by_reason", {})
                     progress({**details, "stage": stage, "queries_generated": len(queries), "query_records": len(output.query_records),
                               "candidate_urls": len(known), "reads_attempted": telemetry["attempted"],
                               "captures": len(output.captures), "article_bodies": sum(raw_source_type(i) == "ARTICLE_BODY" for i in output.captures)})

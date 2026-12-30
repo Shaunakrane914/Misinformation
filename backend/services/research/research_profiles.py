@@ -29,7 +29,19 @@ class ResearchProfile:
 
     def __post_init__(self):
         # Even programmatically supplied profiles cannot open unlimited fanout.
-        if self.name == "EXTENDED":
+        if self.name == "LIVE":
+            # Internal to the default streaming route. No additional search
+            # queries, parallel workers or larger individual bodies.
+            bounds = {
+                "max_candidates": (1, 60), "max_queries": (1, 12),
+                "results_per_query": (1, 8), "max_reads": (1, 60),
+                "concurrency": (1, 4), "max_host_reads": (1, 20),
+                "host_concurrency": (1, 1), "max_operations": (1, 72),
+                "max_wrapper_reads": (0, 2), "max_discovery_reads": (0, 5),
+                "max_capture_chars": (12_000, 1_200_000),
+                "max_body_chars": (12_000, 20_000),
+            }
+        elif self.name == "EXTENDED":
             bounds = {
                 "max_candidates": (1, 350), "max_queries": (1, 36),
                 "results_per_query": (1, 20), "max_reads": (1, 120),
@@ -81,6 +93,12 @@ EXTENDED = ResearchProfile(
     max_wrapper_reads=20, max_discovery_reads=25,
     max_capture_chars=3_500_000, max_body_chars=60_000,
 )
+# Once a default live scan has found its finite set of candidates, give
+# every admitted link a read opportunity. Keep the network budget separate.
+LIVE = replace(STANDARD, name="LIVE", max_reads=STANDARD.max_candidates,
+               max_operations=STANDARD.max_candidates + STANDARD.max_queries,
+               max_host_reads=20, max_capture_chars=STANDARD.max_candidates * STANDARD.max_body_chars)
+
 PROFILES = {profile.name: profile for profile in (QUICK, STANDARD, DEEP, EXTENDED)}
 
 

@@ -45,9 +45,20 @@
         heading.textContent = 'Fetched articles (' + seen.size + ')';
       }
       if (section && event.stage === 'HARVEST_COMPLETE') {
+        const reasons = event.unread_reasons || {};
+        const limits = [
+          ['HOST_READ_BUDGET_EXHAUSTED', 'publisher limit'],
+          ['WRAPPER_READ_BUDGET_EXHAUSTED', 'redirect limit'],
+          ['DISCOVERY_READ_BUDGET_EXHAUSTED', 'index limit'],
+          ['PERMISSION_REQUIRED', 'permission required'],
+          ['UNVERIFIED', 'source permission unverified'],
+          ['BLOCKED', 'blocked by publisher policy'],
+        ].filter(([key]) => Number.isInteger(reasons[key]) && reasons[key] > 0)
+          .map(([key, label]) => reasons[key] + ' ' + label);
         note.textContent = 'Fetched pages may include unrelated or older material. Check the final citations for evidence.' +
           (event.failed_reads ? ' Failed reads in this pass — ' + event.failed_reads + '.' : '') +
-          (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates + '.' : '');
+          (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates +
+            (limits.length ? ' (' + limits.join(', ') + ')' : '') + '.' : '');
       }
     }
     return {

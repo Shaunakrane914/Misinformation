@@ -34,6 +34,7 @@ def test_all_four_routes_stream_observed_stages_without_changing_results(api_cli
         assert request.model_dump(exclude_none=True).items() >= payload.items()
 
         def scan():
+            assert research_stream.live_article_stream.get() is True
             report_progress(pipeline_pass="test-pass", pipeline_completed=3, pipeline_total=13, pipeline_step="Qualification")
             return dict(result)
         return await asyncio.to_thread(agents._run_bounded_scan, agent, scan)
@@ -250,3 +251,24 @@ def test_stream_compacts_duplicate_payloads_while_preserving_ui_data():
     # Original dict is never mutated (non-stream REST & SQLite history stay intact).
     assert "retrieval_trace" in raw_result
     assert len(raw_result["evidence"][0]["content"]) == 20_000
+
+
+def test_live_stream_keeps_heartbeats_until_a_slow_article_and_report(monkeypatch):
+    assert research_stream.STREAM_TIMEOUT_SECONDS is None
+    monkeypatch.setattr(research_stream, "HEARTBEAT_SECONDS", 0.005)
+
+    async def exercise():
+        async def worker():
+            report_progress(phase="harvesting", fetched_articles=[{"url": "https://example.org/first"}])
+            await asyncio.sleep(0.04)
+            report_progress(phase="harvesting", fetched_articles=[{"url": "https://example.org/first"},
+                                                                 {"url": "https://example.org/slow"}])
+            return {"status": "COMPLETED"}
+
+        stream = research_stream.analysis_stream("trending", worker, threading.Lock())
+        events = records("".join([message async for message in stream.body_iterator]))
+        assert any(kind == "heartbeat" for kind, _ in events)
+        assert [len(data["fetched_articles"]) for _, data in events if "fetched_articles" in data] == [1, 2]
+        assert events[-1][0] == "result"
+        assert not research_stream.live_article_stream.get()
+    asyncio.run(exercise())

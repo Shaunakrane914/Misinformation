@@ -531,3 +531,33 @@ def test_planned_index_and_observed_disclosure_get_slots_amid_article_supply(mon
     assert any("news" in url and ".example/" in url for url in urls)
     assert len(urls) <= get_research_profile("QUICK").max_reads
     assert any(item.canonical_url == release and item.content for item in result.captures)
+
+
+def test_live_harvest_does_not_drop_slow_reads_or_expose_unqualified_text():
+    from dataclasses import replace
+    from backend.services.research.research_profiles import get_research_profile
+    world = build(articles=2, latencies=[0.03, 0.22], per_query=2)
+    profile = replace(get_research_profile("QUICK"), read_window_seconds=0.01)
+    events = []
+    result = HarvestingEngine(world).run(target="Acme Corp", domain="financial", agent_name="scout",
+        profile=profile, deadline=time.monotonic() + 0.01, controller="pipelined_v1",
+        wait_for_articles=True, progress=events.append)
+    snapshots = [event["fetched_articles"] for event in events if "fetched_articles" in event]
+    assert any(len(rows) == 1 for rows in snapshots)
+    assert len(snapshots[-1]) == len(result.captures) == 2
+    assert all(set(row) == {"title", "url", "publisher"} for row in snapshots[-1])
+    assert not result.metrics["deadline_exhausted"]
+
+
+def test_live_article_rejects_failed_reads_indexes_and_restricted_content():
+    from backend.services.research.harvesting import _live_article
+    row = EvidenceItem(id="article", canonical_url="https://news.example/item?token=private#more",
+        title="Read this", content=ARTICLE_TEXT, acquired_id="captured",
+        metadata={"read_success": True, "page_metadata": {"body_kind": "ARTICLE_BODY"}})
+    assert _live_article(row)["url"] == "https://news.example/item"
+    row.metadata["page_metadata"]["rights_exception_observed"] = True
+    assert _live_article(row) is None
+    row.metadata["page_metadata"] = {"content_scope": "FEED_INDEX", "body_kind": "ARTICLE_BODY"}
+    assert _live_article(row) is None
+    row.metadata["read_success"] = False
+    assert _live_article(row) is None

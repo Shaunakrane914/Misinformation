@@ -11,7 +11,7 @@ from dataclasses import replace
 from backend.application.research.contracts import (
     AdaptiveEvidence, Discovery, EscalatedEvidence, QueryPlan, RankedEvidence, ReadEvidence,
 )
-from backend.application.research.progress import report_progress
+from backend.application.research.progress import live_article_stream, report_progress
 from backend.application.research.acquisition import IndependenceRankingStage
 from backend.application.research.assembly import CorpusAssemblyStage, DossierRegistrationStage, ResultPublicationStage
 from backend.application.research.synthesis import PassageAnalysisStage, GroundedSynthesisStage, EvidenceGraphStage
@@ -116,6 +116,7 @@ def _run_harvest_pipeline(request, budget, profile_name, http_budget):
     harvest = stage(labels[0], lambda: HarvestingEngine(agent_reach_service).run(
         target=request.target, domain=request.domain, intent=request.intent, agent_name=request.agent_name,
         profile=harvest_profile, deadline=started + timeout * .90, request=request,
+        wait_for_articles=live_article_stream.get() and timeout > 0,
         source_url=request.source_url, query_plan=extra_queries,
         source_plan=source_plan,
         controller=os.getenv("AEGIS_ACQUISITION_CONTROLLER", "legacy"),

@@ -18,7 +18,7 @@ const progress = () => ({ events: [], update(data) { this.events.push(data); }, 
 
 async function tests() {
   assert.equal(client.STARTUP_MS, 90000);
-  assert.equal(client.ANALYSIS_MS, 300000);
+  assert.equal(client.ANALYSIS_MS, null);
   const seen = [];
   assert.deepEqual(await client.consumeStream(stream(event('progress', { phase: 'analysis', pipeline_step: '中文' }) + event('result', { result }), 1), (type, data) => seen.push([type, data])), result);
   assert.equal(seen[0][1].pipeline_step, '中文');
@@ -92,6 +92,24 @@ async function tests() {
   const completed = client.createProgress(mount);
   completed.finish();
   assert.equal(nodes.get('[data-r-overall]').value, 3);
+  class Node {
+    constructor() { this.children = []; this.style = {}; }
+    append(...rows) { this.children.push(...rows); }
+    appendChild(child) { this.append(child); }
+    setAttribute() {}
+  }
+  global.document.createElement = () => new Node();
+  const host = new Node();
+  const articles = client.createArticleList(host);
+  const one = { url: 'https://news.example/a', title: '<b>Literal publisher title</b>' };
+  articles.update({ fetched_articles: [one, { url: 'javascript:alert(1)' }] });
+  articles.update({ fetched_articles: [one, { url: 'https://news.example/b', title: 'Later' }] });
+  const rows = host.children[0].children[2].children;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].children[0].textContent, one.title);
+  const report = new Node();
+  articles.attach(report);
+  assert.equal(report.children[0], host.children[0]);
   delete global.document;
 
   for (const file of ['scout-agent.html', 'trending-agent.html', 'brandshield-agent.html', 'personal-watch-agent.html']) {

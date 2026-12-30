@@ -356,7 +356,10 @@ class DeepReader:
         max_reads = max(0, int(max_reads)) if timeout_per_read > 0 else 0
         candidates_to_read, audit = self._select_read_candidates(ranked_candidates, max_reads=max_reads)
         now = time.time()
-        read_deadline = time.monotonic() + max(0.0, timeout_per_read)
+        # Streaming scans wait for each submitted read. A socket failure is
+        # still bounded by its native transport, as are redirects and retries.
+        wait_for_articles = getattr(read_service, "wait_for_articles", False) is True
+        read_deadline = float("inf") if wait_for_articles else time.monotonic() + max(0.0, timeout_per_read)
         telemetry = {
             "attempted": len(candidates_to_read),
             "successful": 0,
@@ -462,7 +465,8 @@ class DeepReader:
                 for item, att_id in candidate_attempts
             }
             try:
-                for fut in concurrent.futures.as_completed(future_to_info, timeout=max(0.0, timeout_per_read)):
+                batch_timeout = None if wait_for_articles else max(0.0, timeout_per_read)
+                for fut in concurrent.futures.as_completed(future_to_info, timeout=batch_timeout):
                     completed_futures.add(fut)
                     orig_item, att_id = future_to_info[fut]
                     try:

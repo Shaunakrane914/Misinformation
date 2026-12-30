@@ -2,10 +2,63 @@
 (function (root) {
   'use strict';
   const STARTUP_MS = 90000;
-  const ANALYSIS_MS = 300000;
+  const ANALYSIS_MS = null; // No elapsed-time cutoff for live research.
   const PHASES = { accepted: 0, analysis: 1, report: 2 };
   const LABELS = { accepted: 'Request accepted', analysis: 'Running agent research', report: 'Assembling the report' };
   const api = path => typeof root.getAegisApiUrl === 'function' ? root.getAegisApiUrl(path) : path;
+
+  // A separate list for each run. Search hits and feed summaries never enter it.
+  function createArticleList(host) {
+    const seen = new Set();
+    let section, heading, list, note;
+    function update(event) {
+      if (!host || !Array.isArray(event.fetched_articles)) return;
+      for (const row of event.fetched_articles) {
+        let url;
+        try { url = new URL(row?.url); } catch { continue; }
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || seen.has(url.href)) continue;
+        if (!section) {
+          section = document.createElement('details');
+          section.className = 'fetched-articles';
+          section.open = true;
+          heading = document.createElement('summary');
+          heading.setAttribute('aria-live', 'polite');
+          note = document.createElement('p');
+          note.textContent = 'These pages have loaded. Aegis is still checking which ones answer your question.';
+          list = document.createElement('ol');
+          list.style.cssText = 'max-height:32vh;overflow:auto;padding:0 0 0 1.5rem;margin:.6rem 0';
+          section.append(heading, note, list);
+          host.appendChild(section);
+        }
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = String(row.title || url.hostname);
+        const publisher = document.createElement('small');
+        publisher.textContent = ' · ' + url.hostname;
+        item.style.cssText = 'padding:.45rem 0;overflow-wrap:anywhere;line-height:1.45';
+        item.append(link, publisher);
+        list.appendChild(item);
+        seen.add(url.href);
+        heading.textContent = 'Fetched articles (' + seen.size + ')';
+      }
+      if (section && event.stage === 'HARVEST_COMPLETE') {
+        note.textContent = 'Fetched pages may include unrelated or older material. Check the final citations for evidence.' +
+          (event.failed_reads ? ' Failed reads in this pass — ' + event.failed_reads + '.' : '') +
+          (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates + '.' : '');
+      }
+    }
+    return {
+      update,
+      attach(destination, complete = true) {
+        if (!section || !destination) return;
+        if (!complete) note.textContent = 'Research stopped before the report was ready. These pages have not been verified.';
+        destination.appendChild(section);
+      },
+    };
+  }
 
   function createProgress(target, options = {}) {
     const mount = typeof target === 'string' ? document.querySelector(target) : target;
@@ -18,10 +71,11 @@
       <div data-r-pass hidden><label data-r-step></label>
         <progress data-r-work max="13" value="0" aria-label="Confirmed steps in this research pass"></progress>
         <p>Each pass is counted separately; completing a pass does not mean the whole analysis is complete.</p></div>
-      <p><span data-r-elapsed>0s elapsed</span> · Startup wait: up to 90s · Analysis wait: up to 5 minutes</p>
+      <p><span data-r-elapsed>0s elapsed</span> · Articles appear as they load. You can stop waiting at any time.</p>
       <div class="research-progress-actions">
         <button type="button" class="research-cancel-btn" data-r-cancel>Cancel Investigation</button>
       </div>
+      <div data-r-articles></div>
       <details data-r-debug><summary>Connection diagnostics</summary><pre data-r-diagnostics></pre></details>
     </section>`;
     root.AegisMarkResearch?.(mount);
@@ -29,6 +83,7 @@
     find('title').textContent = options.title || 'Research progress';
     const started = Date.now();
     const diagnostic = { phase: 'startup', analysis_id: 'Not assigned', last_backend_event: 'None', http_status: null };
+    const articles = createArticleList(find('articles'));
     const passes = new Map();
     const cancelListeners = [];
     let cancelled = false;
@@ -84,7 +139,8 @@
         }
       }
       if (event.phase === 'harvesting') {
-        diagnostic.harvesting = event;
+        articles.update(event);
+        diagnostic.harvesting = { ...event, fetched_articles: undefined };
         find('status').textContent = `Acquiring public sources: ${Number(event.candidate_urls) || 0} URLs, ${Number(event.reads_attempted) || 0} reads, ${Number(event.article_bodies) || 0} article bodies. Not yet qualified evidence.`;
       }
       if (event.acquisition_metrics) diagnostic.acquisition_metrics = event.acquisition_metrics;
@@ -111,7 +167,7 @@
         find('status').textContent = 'Report received. Research may be incomplete; inspect the evidence and uncertainty. Completion is not verification.';
         diagnostic.phase = 'complete'; stop();
         const debug = find('debug');
-        if (callback) { callback(); mount.appendChild(debug); }
+        if (callback) { callback(); articles.attach(mount); mount.appendChild(debug); }
       },
       error(message) {
         diagnostic.phase = 'failed';
@@ -193,7 +249,7 @@
       }
       if (!ready) throw new Error('Backend startup wait expired. Check connectivity or Render service status.');
       phase = 'request'; update({ phase });
-      const timeout = setTimeout(() => controller.abort(), analysisMs);
+      const timeout = analysisMs == null ? null : setTimeout(() => controller.abort(), analysisMs);
       const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal };
       try {
         let response = await fetcher(api(`${path}/stream`), request);
@@ -231,7 +287,7 @@
     }
   }
 
-  const exported = { createProgress, run, consumeStream, STARTUP_MS, ANALYSIS_MS };
+  const exported = { createArticleList, createProgress, run, consumeStream, STARTUP_MS, ANALYSIS_MS };
   root.AegisResearch = exported;
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

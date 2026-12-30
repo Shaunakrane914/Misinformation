@@ -409,6 +409,27 @@ def raw_source_type(item):
     return "ARTICLE_BODY" if kind == "ARTICLE_BODY" else "DISCOVERY_LEAD"
 
 
+def _live_article(item):
+    """Only public links and titles from captured articles, before qualification."""
+    if not item.content or raw_source_type(item) not in {"ARTICLE_BODY", "OFFICIAL_DOCUMENT"}:
+        return None
+    try:
+        from backend.services.research.source_registry import source_registry
+        url = item.canonical_url
+        parsed = urlsplit(url)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username
+                or parsed.password or parsed.port not in {None, 80, 443} or len(parsed.path) > 1500
+                or not source_registry.excerpt_decision(url, item.metadata.get("page_metadata"))["eligible"]):
+            return None
+        # Never forward query credentials, snippets, HTML or internal traces.
+        link = parsed._replace(query="", fragment="").geturl()
+        page = item.metadata.get("page_metadata") or {}
+        title = " ".join(str(page.get("title") or item.title or parsed.hostname).split())[:220]
+        return {"url": link, "title": title, "publisher": parsed.hostname}
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 @dataclass
 class HarvestResult:
     candidates: List[EvidenceItem] = field(default_factory=list)
@@ -432,6 +453,7 @@ class _BudgetedService:
     """
     def __init__(self, service, profile, deadline):
         self.service, self.profile, self.deadline = service, profile, deadline
+        self.wait_for_articles = False
         self.max_body_chars = profile.max_body_chars
         self.lock = threading.Lock()
         self.closed = False
@@ -507,7 +529,8 @@ class HarvestingEngine:
 
     def run(self, target, domain="general", intent="", agent_name="research", profile="STANDARD",
             deadline=None, initial_candidates=(), query_plan=None, progress=None, aliases=(), request=None,
-            source_url=None, specialist_tasks=(), specialist_task_explicit=False, controller="legacy", source_plan=None):
+            source_url=None, specialist_tasks=(), specialist_task_explicit=False, controller="legacy", source_plan=None,
+            wait_for_articles=False):
         if controller not in {"legacy", "interleaved_v1", "pipelined_v1"}:
             raise ValueError("Unknown acquisition controller")
         profile = get_research_profile(profile)
@@ -516,7 +539,12 @@ class HarvestingEngine:
         discovery_deadline = min(deadline, started + profile.discovery_seconds)
         # Leave downstream deterministic filtering/report assembly a real slice.
         reading_deadline = min(deadline, started + max(0.0, (deadline - started) * 0.9))
+        if wait_for_articles:
+            # The finite plan, host quotas and HTTP/byte budgets still bound the
+            # work. A slow article must not expire the rest of the read queue.
+            discovery_deadline = reading_deadline = float("inf")
         service = _BudgetedService(self.service, profile, reading_deadline)
+        service.wait_for_articles = wait_for_articles
         # A broad search may fan out to several providers for every query.
         # Preserve up to half of the same total HTTP budget (and host slots)
         # for actual bodies, redirects and observed publisher continuation.
@@ -608,11 +636,30 @@ class HarvestingEngine:
         advice_trace = {"status": "DISABLED", "advisory_only": True}
         advice_checked = False
 
+        announced = 0
+        articles = {}
+
         def emit(stage):
+            nonlocal announced
             if progress:
                 # A UI callback failure must not erase acquired evidence.
                 try:
-                    progress({"stage": stage, "queries_generated": len(queries), "query_records": len(output.query_records),
+                    details = {}
+                    if wait_for_articles:
+                        before = len(articles)
+                        for capture in output.captures[announced:]:
+                            row = _live_article(capture)
+                            if row:
+                                articles.setdefault(row["url"], row)
+                        announced = len(output.captures)
+                        # A cumulative snapshot recovers entries if the bounded
+                        # progress queue coalesces updates for a slow browser.
+                        if len(articles) > before or stage == "HARVEST_COMPLETE":
+                            details["fetched_articles"] = list(articles.values())
+                        details["failed_reads"] = telemetry["failed"]
+                        if stage == "HARVEST_COMPLETE":
+                            details["unread_candidates"] = output.metrics.get("eligible_candidates_unread", 0)
+                    progress({**details, "stage": stage, "queries_generated": len(queries), "query_records": len(output.query_records),
                               "candidate_urls": len(known), "reads_attempted": telemetry["attempted"],
                               "captures": len(output.captures), "article_bodies": sum(raw_source_type(i) == "ARTICLE_BODY" for i in output.captures)})
                 except Exception:

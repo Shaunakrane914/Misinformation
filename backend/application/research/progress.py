@@ -1,8 +1,9 @@
-"""Request-local observation only: never changes evidence or research budgets."""
+"""Request-local progress and live delivery preferences."""
 
 from contextvars import ContextVar
 
 
+live_article_stream = ContextVar("live_article_stream", default=False)
 progress_observer = ContextVar("research_progress_observer", default=None)
 requested_research_profile = ContextVar("requested_research_profile", default=None)
 

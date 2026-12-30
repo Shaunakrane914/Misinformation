@@ -580,7 +580,6 @@
         const controller = new AbortController();
         const cancel = () => controller.abort();
         userSignal.addEventListener('abort', cancel, { once: true });
-        const timer = setTimeout(cancel, 95000);
         try {
           if (userSignal.aborted) cancel();
           const res = await fetch(window.getAegisApiUrl ? window.getAegisApiUrl(endpoint) : endpoint, {
@@ -603,7 +602,6 @@
             return;
           }
         } finally {
-          clearTimeout(timer);
           userSignal.removeEventListener('abort', cancel);
         }
 

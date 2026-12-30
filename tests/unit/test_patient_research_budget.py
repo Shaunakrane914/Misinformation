@@ -60,8 +60,8 @@ def test_reading_can_still_start_after_forty_seconds(monkeypatch):
     assert read.call_args.kwargs["timeout_per_read"] == 15
 
 
-def test_frontend_wait_exceeds_research_window():
+def test_live_frontend_waits_for_results_without_a_fixed_cutoff():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "frontend" / "agent-research-client.js").read_text(encoding="utf-8")
-    assert "const ANALYSIS_MS = 300000" in source
-    assert ResearchBudget().timeout_seconds * 1000 < 300000
+    assert "const ANALYSIS_MS = null" in source
+    assert "analysisMs == null ? null" in source

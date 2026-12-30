@@ -270,6 +270,7 @@ function show(report, phrase = '', sourceId, tab, compareId) {
   $('backStory').hidden = report.mode !== 'demo';
   disposeDesk?.();
   disposeDesk = desk(content, report, popup, phrase, sourceId, tab, compareId, verify);
+  report.fetchedArticles?.attach(content);
 }
 function review(index, record) {
   if (current) return;
@@ -348,9 +349,6 @@ $('search').onsubmit = (e) => {
   investigate(kind, q);
 };
 
-function readTimeout(kind) {
-  return kind === 'link' ? 60000 : 95000;
-}
 async function direct(kind, q, signal, sourceUrl) {
   const read = kind === 'link',
     saved = kind === 'saved';
@@ -452,7 +450,7 @@ async function step(run) {
     <h1 tabindex="-1" id="stage" role="status"></h1>
     <p id="waitingNote"></p><div class="meter"><div id="marks"></div><i aria-hidden="true"></i></div>
     <p class="question">${saved ? '' : esc(q)}</p>
-    <div id="stats"></div>
+    <div id="stats"></div><div id="liveArticles"></div>
     ${run.steps.length > 1 ? `<div class="itinerary"><span>${run.step ? '✓ ' : ''}Claim verifier</span> → <span>Topic coverage</span>${run.step ? '<button id="firstPass">Read first finding ↗</button>' : ''}</div>` : ''}
     <div class="aim"><label for="aim">Show first</label>
       <select id="aim"><option value="brief">Key finding</option><option value="challenge">Opposing evidence</option><option value="trace">Publication timeline</option></select>
@@ -460,6 +458,8 @@ async function step(run) {
     ${markControl(saved)}
     <div class="actions"><button id="pause">Pause display</button><button id="stopRun">Stop waiting</button></div>
     </section>`;
+  const articles = live ? window.AegisResearch.createArticleList($('liveArticles')) : null;
+  const pendingArticles = [];
   $('stopRun').onclick = stopWaiting;
   $('aim').value = run.focus || 'brief';
   const selectedTerms = bindMarks(content, run);
@@ -477,6 +477,7 @@ async function step(run) {
   $('waitingNote').textContent = explanation;
   const update = () => {
     if (current !== run || paused) return;
+    for (const event of pendingArticles.splice(0)) articles?.update(event);
     $('waitingNote').textContent = explanation;
     const elapsed = Math.floor((Date.now() - run.start) / 1000);
     $('elapsed').textContent = [Math.floor(elapsed / 60), elapsed % 60]
@@ -544,6 +545,7 @@ async function step(run) {
               : 'The marks show activity reported by the research service.';
       }
       if (event.phase === 'harvesting') {
+        if (Array.isArray(event.fetched_articles)) pendingArticles.push(event);
         observe('links', 'Links found', event.candidate_urls, lastEvent);
         observe('reads', 'Reads attempted', event.reads_attempted, lastEvent);
         observe('articles', 'Articles captured', event.article_bodies, lastEvent);
@@ -569,12 +571,7 @@ async function step(run) {
     },
     error() {}, // one terminal handler below for all transports
   };
-  const deadline = setTimeout(
-    () => {
-      if (!live) run.controller.abort();
-    },
-    saved ? 20000 : live ? 300000 : readTimeout(kind),
-  );
+  const deadline = saved ? setTimeout(() => run.controller.abort(), 20000) : null;
   try {
     const data = live
       ? await window.AegisResearch.run(
@@ -604,6 +601,8 @@ async function step(run) {
     }
     const report = project(data, kind, saved ? data.unified_report?._meta?.query || 'Saved report' : q);
     report.events = events;
+    for (const event of pendingArticles.splice(0)) articles?.update(event);
+    report.fetchedArticles = articles;
     if (report.saved) window.AegisHistory.remember(report.r);
     else if (data.claim_id) window.AegisHistory.rememberClaim({ ...data, claim_text: q });
     saveTerms();
@@ -661,6 +660,8 @@ async function step(run) {
     content.innerHTML = `<section class="waiting"><div class="folio">Research interrupted</div>
       <h1 tabindex="-1">No completed report</h1><p>${esc(message)}</p>
       <div class="actions"><button class="primary" data-home>Return to search</button><button data-open="history">Open history</button></div></section>`;
+    for (const event of pendingArticles.splice(0)) articles?.update(event);
+    articles?.attach(content.querySelector('.waiting'), false);
     if (results.length) {
       const previous = document.createElement('button');
       previous.textContent = 'Open completed investigation →';

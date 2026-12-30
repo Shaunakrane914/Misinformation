@@ -353,7 +353,8 @@ class PipelinedAcquisition:
             if score is not None and score < READ_FLOOR and self._discovery_can_still_help():
                 self.stats["reads_held_for_better_supply"] += 1
                 return None, None, None
-            if (score is not None and self.cfg.futility and self.reads_completed >= FUTILITY_MIN_READS
+            if (score is not None and self.cfg.futility and not self.service.wait_for_articles
+                    and self.reads_completed >= FUTILITY_MIN_READS
                     and len(self.recent_usable) >= FUTILITY_WINDOW and not any(self.recent_usable[-FUTILITY_WINDOW:])
                     and score < GOOD_LEAD and not self._discovery_can_still_help() and not untested_articles):
                 self.stop_reason = self.stop_reason or "FUTILITY_STOP"

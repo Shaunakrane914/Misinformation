@@ -15,10 +15,10 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from starlette.responses import StreamingResponse
 
-from backend.application.research.progress import progress_observer
+from backend.application.research.progress import live_article_stream, progress_observer
 
 logger = logging.getLogger(__name__)
-STREAM_TIMEOUT_SECONDS = 300
+STREAM_TIMEOUT_SECONDS = None  # By default observe until completion or disconnect.
 HEARTBEAT_SECONDS = 5
 _running = set()
 
@@ -131,6 +131,7 @@ def analysis_stream(agent, callback, admission_lock):
 
     async def run():
         token = progress_observer.set(observe)
+        live_token = live_article_stream.set(True)
         try:
             observe({"phase": "accepted", "completed": 0, "total": 3})
             logger.info("[Analysis] id=%s agent=%s started", analysis_id, agent)
@@ -146,6 +147,7 @@ def analysis_stream(agent, callback, admission_lock):
                                                        "message": "Agent is busy; wait before retrying." if code == 429 else "Research failed; no completed result is claimed."})
             logger.warning("[Analysis] id=%s agent=%s failed type=%s status=%s", analysis_id, agent, type(error).__name__, code)
         finally:
+            live_article_stream.reset(live_token)
             progress_observer.reset(token)
 
     # Retain job on client disconnect: cancelling to_thread would release the
@@ -158,7 +160,8 @@ def analysis_stream(agent, callback, admission_lock):
         nonlocal observing
         try:
             while True:
-                remaining = STREAM_TIMEOUT_SECONDS - (time.monotonic() - started)
+                remaining = (float("inf") if STREAM_TIMEOUT_SECONDS is None
+                             else STREAM_TIMEOUT_SECONDS - (time.monotonic() - started))
                 if remaining <= 0:
                     yield encode("error", {"analysis_id": analysis_id, "status": 504,
                                           "message": "Observation deadline reached. Server work may still continue; do not repeatedly retry."})

@@ -5,61 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  claims:
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    steps:
-      - name: Public Aegis verification
-        run: |
-          python3 -u - <<'PY'
-          import json, time, urllib.request, urllib.error, pathlib
-          api='https://misinformation-1ouh.onrender.com'
-          front='https://aegis-protocol-110.pages.dev'
-          def check(url,payload=None):
-              started=time.monotonic()
-              try:
-                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
-                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=155) as res:
-                      body=res.read(16000000)
-                      print(url,res.status,round(time.monotonic()-started,2))
-                      if url.startswith(front):
-                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
-                          return {}
-                      return json.loads(body)
-              except Exception as exc:
-                  print(url,type(exc).__name__,getattr(exc,'code',None))
-                  return {}
-          isro="https://www.isro.gov.in/ISRO_EN/Release_of_Chandrayaan-3_science_data_to_the_Scientific_Community.html"
-          about="https://openai.com/about/"
-          def verify(q,url,expected,host):
-              data={'claim_text':q}
-              if url:data['source_url']=url
-              raw=check(api+'/api/claims/verify',data)
-              rows=raw.get('supporting_evidence' if expected=='TRUE' else 'refuting_evidence') or []
-              print('VERDICT',q,raw.get('verdict'),raw.get('verification_status'),[(x.get('url'),str(x.get('text'))[:90]) for x in rows[:1]])
-              return raw.get('verdict')==expected and any(x.get('url','').split('?')[0]==host and x.get('text') for x in rows)
-          out=[]
-          for url,snippet in [(about,"research and deployment"),(isro+'?utm_source=chatgpt.com','2023')]:
-              r=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
-              out.append(r.get("status")=="success" and snippet in str(r.get("content") or r.get("markdown")))
-              print("READER",url,out[-1])
-          out.extend([
-              verify('OpenAI describes itself as an AI research and deployment company on its About page at '+about+'.',None,'TRUE',about),
-              verify("Did India's Chandrayaan-3 land on the Moon on 23 August 2023? Show me the original ISRO source.",None,'TRUE',isro),
-              verify('Chandrayaan-3 landed on the Moon on 23 August 2022.',None,'FALSE',isro),
-              verify('Chandrayaan-3 landed on the Moon on 23 August 2023.',isro+'?utm_source=chatgpt.com','TRUE',isro)])
-          print('AUDIT',out)
-          assert all(out)
-  browser:
-    needs: claims
-    if: always()
+  pages:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 43ab5efd018d6a043ebe59352c1241011c39a546
+          ref: 3157af85fd67ba2bdd835417fb7ecd79e1050fea
           persist-credentials: false
       - run: python -m pip install playwright
       - name: Public Aegis verification
@@ -93,32 +45,399 @@ jobs:
               print('VERDICT',q,raw.get('verdict'),raw.get('verification_status'),[(x.get('url'),str(x.get('text'))[:90]) for x in rows[:1]])
               return raw.get('verdict')==expected and any(x.get('url','').split('?')[0]==host and x.get('text') for x in rows)
           from playwright.sync_api import sync_playwright
-          import shutil
-          matched=[]
-          for path in ['/index.html','/agents.html','/edition/app.js','/edition/missions.js','/edition/report.js','/edition/desk.js','/agent-research-client.js','/research-agent.html','/submit.html','/personal-watch-agent.html','/brandshield-agent.html']:
-              try:
-                  remote=urllib.request.urlopen(front+path,timeout=15).read()
-                  same=remote==pathlib.Path("frontend"+path).read_bytes()
-              except Exception: same=False
-              matched.append(same)
-              print("PARITY",path,same)
+          import shutil, difflib
           with sync_playwright() as browser:
               chrome=browser.chromium.launch(executable_path=shutil.which("google-chrome"),headless=True)
               page=chrome.new_page()
-              page.on('pageerror',lambda e: print('PAGE_ERROR',str(e)[:150]))
-              page.goto(front,wait_until="domcontentloaded")
-              page.locator('#query').fill(about)
-              assert page.locator('#mode').input_value()=='link'
-              page.locator('#search .go').click()
-              page.locator('#delegate').click(timeout=70000)
-              assert page.locator('#followSource').input_value()==about
-              print("HANDOFF",len(page.locator('#followText').input_value()),page.locator('#followSource').input_value())
-              page.locator('#followText').fill("OpenAI describes itself as an AI research and deployment company on its About page.")
-              with page.expect_response(lambda response: '/api/claims/verify' in response.url and response.request.method=='POST',timeout=100000) as info:
-                  page.locator('#followTask button').click()
-              print("BROWSER",info.value.status,info.value.json().get('verdict'))
-              page.get_by_text("The supplied page contains this statement.",exact=True).first.wait_for(timeout=15000)
-              print("DISPLAY",True)
+              page.goto(front,wait_until='domcontentloaded')
+              matched=[]
+              for path in ['/index.html','/agents.html','/edition/app.js','/edition/missions.js','/edition/report.js','/edition/desk.js','/agent-research-client.js','/research-agent.html','/submit.html','/personal-watch-agent.html','/brandshield-agent.html']:
+                  remote=page.request.get(front+path,timeout=15000)
+                  expected=pathlib.Path("frontend"+path).read_text()
+                  actual=remote.text().replace('\r\n','\n')
+                  same=actual==expected
+                  print('PARITY',path,remote.status,len(actual),len(expected),same)
+                  if not same: print('MISMATCH',str(list(difflib.unified_diff(expected.splitlines(),actual.splitlines(),n=0))[:6])[:270])
+                  matched.append(same)
+              for path,field,button,q in [('/investigator-agent.html','#caseInput','Open claim investigation','Chandrayaan-3 landed on the Moon on 23 August 2022.'),('/research-agent.html','#researchClaim','Open claim verification','Chandrayaan-3 landed on the Moon on 23 August 2023.')]:
+                  page.goto(front+path,wait_until="domcontentloaded")
+                  page.locator(field).fill(q)
+                  if 'research' in path:page.locator('#researchSourceUrl').fill(isro)
+                  page.get_by_role('button',name=button).click()
+                  page.locator('#claimText').wait_for()
+                  print("PREFILL",path,page.locator('#claimText').input_value(),page.locator('#sourceUrl').input_value())
+                  assert page.locator('#claimText').input_value()==q
+                  if 'research' in path:assert page.locator('#sourceUrl').input_value()==isro
               chrome.close()
-          print('PARITY_COUNT',sum(matched),len(matched))
+          print("PARITY_COUNT",sum(matched),len(matched))
           assert all(matched)
+  product:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          time.sleep(60)
+          print("READY",check(api+"/api/healthz").get("status"))
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  seen=set()
+                  def inspect(x):
+                      if not isinstance(x,dict):return
+                      for k,v in x.items():
+                          if k in ['read_urls','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
+                              if k in seen: continue
+                              seen.add(k)
+                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
+                                  for row in v[:15]:
+                                      if isinstance(row,dict):
+                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
+                              else: print('TRACE',k,str(v)[:800])
+                          elif isinstance(v,dict):inspect(v)
+                  inspect(r)
+                  print('KEYS',list(r.get('retrieval_trace') or {}))
+              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+              if kind=='trend':
+                  from datetime import datetime, timezone, timedelta
+                  from email.utils import parsedate_to_datetime
+                  def recent(x):
+                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
+                      except Exception:
+                          try:t=parsedate_to_datetime(x)
+                          except Exception:return False
+                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
+                  valid=valid and all(recent(o.get('published_at')) for o in obs)
+              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
+              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
+              return valid
+          answer=investigate("brand","Samsung Galaxy S24")
+          print("AUDIT",answer)
+          assert answer
+  issuer:
+    needs: product
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  seen=set()
+                  def inspect(x):
+                      if not isinstance(x,dict):return
+                      for k,v in x.items():
+                          if k in ['read_urls','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
+                              if k in seen: continue
+                              seen.add(k)
+                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
+                                  for row in v[:15]:
+                                      if isinstance(row,dict):
+                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
+                              else: print('TRACE',k,str(v)[:800])
+                          elif isinstance(v,dict):inspect(v)
+                  inspect(r)
+                  print('KEYS',list(r.get('retrieval_trace') or {}))
+              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+              if kind=='trend':
+                  from datetime import datetime, timezone, timedelta
+                  from email.utils import parsedate_to_datetime
+                  def recent(x):
+                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
+                      except Exception:
+                          try:t=parsedate_to_datetime(x)
+                          except Exception:return False
+                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
+                  valid=valid and all(recent(o.get('published_at')) for o in obs)
+              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
+              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
+              return valid
+          answer=investigate("stock","AAPL")
+          print("AUDIT",answer)
+          assert answer
+  topic:
+    needs: issuer
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  seen=set()
+                  def inspect(x):
+                      if not isinstance(x,dict):return
+                      for k,v in x.items():
+                          if k in ['read_urls','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
+                              if k in seen: continue
+                              seen.add(k)
+                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
+                                  for row in v[:15]:
+                                      if isinstance(row,dict):
+                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
+                              else: print('TRACE',k,str(v)[:800])
+                          elif isinstance(v,dict):inspect(v)
+                  inspect(r)
+                  print('KEYS',list(r.get('retrieval_trace') or {}))
+              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+              if kind=='trend':
+                  from datetime import datetime, timezone, timedelta
+                  from email.utils import parsedate_to_datetime
+                  def recent(x):
+                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
+                      except Exception:
+                          try:t=parsedate_to_datetime(x)
+                          except Exception:return False
+                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
+                  valid=valid and all(recent(o.get('published_at')) for o in obs)
+              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
+              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
+              return valid
+          answer=investigate("trend","OpenAI")
+          print("AUDIT",answer)
+          assert answer
+  india:
+    needs: topic
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  seen=set()
+                  def inspect(x):
+                      if not isinstance(x,dict):return
+                      for k,v in x.items():
+                          if k in ['read_urls','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
+                              if k in seen: continue
+                              seen.add(k)
+                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
+                                  for row in v[:15]:
+                                      if isinstance(row,dict):
+                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
+                              else: print('TRACE',k,str(v)[:800])
+                          elif isinstance(v,dict):inspect(v)
+                  inspect(r)
+                  print('KEYS',list(r.get('retrieval_trace') or {}))
+              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+              if kind=='trend':
+                  from datetime import datetime, timezone, timedelta
+                  from email.utils import parsedate_to_datetime
+                  def recent(x):
+                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
+                      except Exception:
+                          try:t=parsedate_to_datetime(x)
+                          except Exception:return False
+                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
+                  valid=valid and all(recent(o.get('published_at')) for o in obs)
+              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
+              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
+              return valid
+          answer=investigate("trend","What's trending in India?")
+          print("AUDIT",answer)
+          assert answer
+  person:
+    needs: india
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Public Aegis verification
+        run: |
+          python3 -u - <<'PY'
+          import json, time, urllib.request, urllib.error, pathlib
+          api='https://misinformation-1ouh.onrender.com'
+          front='https://aegis-protocol-110.pages.dev'
+          def check(url,payload=None):
+              started=time.monotonic()
+              try:
+                  req=urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None,
+                      headers={'User-Agent':'Aegis-Release-Verification/1.0','Accept':'*/*','Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=155) as res:
+                      body=res.read(16000000)
+                      print(url,res.status,round(time.monotonic()-started,2))
+                      if url.startswith(front):
+                          print('asset matches',body == pathlib.Path('frontend'+url[len(front):]).read_bytes())
+                          return {}
+                      return json.loads(body)
+              except Exception as exc:
+                  print(url,type(exc).__name__,getattr(exc,'code',None))
+                  return {}
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  seen=set()
+                  def inspect(x):
+                      if not isinstance(x,dict):return
+                      for k,v in x.items():
+                          if k in ['read_urls','planned_source_reads','read_publisher_reservations','discarded_reasons','rejection_reasons','qualification_rejections','acquisition_attempts','publication_time_basis','acquired_body_count','eligible_discovery_by_observed_publisher','discard_reasons','rejected_evidence']:
+                              if k in seen: continue
+                              seen.add(k)
+                              if k in ['acquisition_attempts','rejected_evidence'] and isinstance(v,list):
+                                  for row in v[:15]:
+                                      if isinstance(row,dict):
+                                          print('ATTEMPT',*(str(row.get(f) or '')[:125] for f in ('url','canonical_url','status','failure_kind','rejection_reason','reason')))
+                              else: print('TRACE',k,str(v)[:800])
+                          elif isinstance(v,dict):inspect(v)
+                  inspect(r)
+                  print('KEYS',list(r.get('retrieval_trace') or {}))
+              valid=bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+              if kind=='trend':
+                  from datetime import datetime, timezone, timedelta
+                  from email.utils import parsedate_to_datetime
+                  def recent(x):
+                      try: t=datetime.fromisoformat(x.replace('Z','+00:00'))
+                      except Exception:
+                          try:t=parsedate_to_datetime(x)
+                          except Exception:return False
+                      return -timedelta(hours=1)<=datetime.now(timezone.utc)-t.replace(tzinfo=t.tzinfo or timezone.utc)<=timedelta(hours=168)
+                  valid=valid and all(recent(o.get('published_at')) for o in obs)
+              if kind=='stock': valid=valid and any(o.get('content_role')=='FINANCIAL_STATEMENT' for o in obs)
+              if kind=='person': valid=valid and any(o.get('content_role')=='PUBLIC_STATEMENT' and o.get('attribution') not in (None,'SOURCE_ASSERTION') for o in obs)
+              return valid
+          answer=investigate("person","Virat Kohli")
+          print("AUDIT",answer)
+          assert answer

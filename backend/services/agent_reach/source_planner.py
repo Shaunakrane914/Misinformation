@@ -78,7 +78,7 @@ ISSUER_DOCUMENT_INDEXES = {
 
 # Topic-specific specialist discovery, not authoritative company statements.
 TOPIC_FEEDS = {
-    "openai": "https://techcrunch.com/tag/openai/feed/",
+    "openai": "https://the-decoder.com/tag/openai/feed/",
     "electricvehicles": "https://electrek.co/feed/",
     "factcheck": "https://www.snopes.com/feed/",
     "misinformation": "https://fullfact.org/feed/all/",

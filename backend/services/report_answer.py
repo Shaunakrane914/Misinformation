@@ -69,7 +69,7 @@ def build_answer(report, data):
     observations = []
     if report.next_steps and report.next_steps[0].startswith("Acquire and review the original report:"):
         action = report.next_steps[0]  # an observed task-specific lead is more actionable than generic advice
-    if report.agent == "trending":
+    if report.agent in {"trending", "scout"}:
         from backend.services.research.temporal_guard import temporal_guard as _tg
         def _obs_sort_key(p):
             dt = _tg.normalize_timestamp(p.get("published_at"))

@@ -260,7 +260,11 @@ def _read_priority(item, target, domain, host_counts, publisher_counts):
         disclosure = item.query_class == "observed_issuer_document" and bool(re.search(
             r"quarter|earnings|financial.results|annual.report|filing",
             item.title + " " + urlsplit(item.canonical_url).path, re.I))
-        return (ordinary[0], not disclosure, *ordinary[1:])
+        # Prefer recent archive partitions for acquisition only. The URL
+        # does not establish publication date, fiscal period or ranking proof.
+        archive = re.search(r"/(20[0-9]{2})/(0[1-9]|1[0-2])/", urlsplit(item.canonical_url).path) if disclosure else None
+        month = int(archive[1]) * 12 + int(archive[2]) if archive else 0
+        return (ordinary[0], not disclosure, -month, *ordinary[1:])
     if domain != "trending":
         return ordinary
     target_words = set(re.findall(r"[^\W_]+", str(target).casefold(), re.UNICODE))
@@ -268,7 +272,9 @@ def _read_priority(item, target, domain, host_counts, publisher_counts):
     # an otherwise off-topic headline appear to discuss the subject.
     lead_words = set(re.findall(r"[^\W_]+", str(item.title).casefold(), re.UNICODE))
     hits = len(target_words & lead_words)
-    return (ordinary[0], ordinary[1], publisher_counts[_observed_publisher(item)], -hits, *ordinary[2:])
+    observed_entry = item.query_class == "observed_publisher_article" and item.metadata.get("observed_parent_id")
+    return (ordinary[0], ordinary[1], not bool(observed_entry and hits),
+            publisher_counts[_observed_publisher(item)], -hits, *ordinary[2:])
 
 
 def _unread_wrapper_hubs(candidates, seen_urls, limit=2):

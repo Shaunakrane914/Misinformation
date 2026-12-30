@@ -62,11 +62,11 @@ def test_product_search_angles_and_complaint_context(monkeypatch):
     from backend.services.research.passage_records import classify_passage
     planner = SourcePlanningEngine()
     monkeypatch.setattr(planner, "_is_executable", lambda *args: True)
-    actions = planner._deterministic_actions("Example Phone X", "Example Phone X", "general", "brandshield", {"news", "web"})
+    actions = planner._deterministic_actions("Example Phone X12", "Example Phone X12", "general", "brandshield", {"news", "web"})
     queries = [a.query for a in actions if a.channel == "news"][:3]
-    assert '"Example Phone X" defect' in queries
-    assert '"Example Phone X" consumer complaints' in queries
-    assert classify_passage("Some owners of the Example Phone X have reported problems with their display after updating.", domain="brand") == "CUSTOMER_COMPLAINT"
-    for text in ("Example Phone X customers reported no problems after a month of use.",
-                 "The Example Phone X has a display and an overheating protection feature."):
+    assert '"Example Phone X12" defect' in queries
+    assert '"Example Phone X12" consumer complaints' in queries
+    assert classify_passage("Some owners of the Example Phone X12 have reported problems with their display after updating.", domain="brand") == "CUSTOMER_COMPLAINT"
+    for text in ("Example Phone X12 customers reported no problems after a month of use.",
+                 "The Example Phone X12 has a display and an overheating protection feature."):
         assert classify_passage(text, domain="brand") != "CUSTOMER_COMPLAINT"

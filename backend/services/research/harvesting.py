@@ -40,7 +40,7 @@ _OBJECTIVES = {
         "analyst outlook stock catalyst",
     ),
     "brand": (
-        "product complaints",
+        "company strategy product launch",
         "customer reviews complaints service",
         "product recall safety notice",
         "counterfeit scam impersonation",

@@ -683,7 +683,10 @@ class SourcePlanningEngine:
                     "brand_abuse_reporting", "SEARCH_INDEX_DISCOVERY", 0, "Find attributable reports of brand abuse; keyword matches alone are not threats."))
                 # A single concrete angle per search keeps providers from
                 # interpreting a Boolean expression as a literal product name.
-                for term in ("phishing", "counterfeit", "consumer complaints", "defect"):
+                model_number = len(target.split()) > 1 and re.search(r"\b[a-z0-9-]*\d[a-z0-9-]*\b", target, re.I)
+                terms = (("phishing", "counterfeit", "consumer complaints", "defect") if model_number
+                         else ("consumer complaints", "phishing", "counterfeit"))
+                for term in terms:
                     actions.insert(0, self._action(1, "news", "search", f'"{target}" {term}',
                         "brand_abuse_reporting", "SYNDICATED_SUMMARY", 0,
                         "Discover attributable abuse reporting rather than generic stock or product headlines."))

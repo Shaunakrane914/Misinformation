@@ -7,7 +7,7 @@ permissions:
 jobs:
   sources:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 18
     steps:
       - name: Public Aegis verification
         run: |
@@ -30,22 +30,29 @@ jobs:
               except Exception as exc:
                   print(url,type(exc).__name__,getattr(exc,'code',None))
                   return {}
-          for url in ['https://openai.com/news/rss.xml','https://www.apple.com/newsroom/rss-feed.rss',
-                    'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml','https://www.indiatoday.in/rss/home',
-                    'https://timesofindia.indiatimes.com/rssfeedstopstories.cms']:
-              row=check(api+'/api/agent-reach/read',{'url':url,'max_chars':50000})
-              page=row.get("page_metadata") or {}
-              links=page.get("observed_links") or []
-              print('source',url,row.get('status'),row.get('failure_kind'),page.get('content_scope'),len(links),row.get('backend'))
-              print('dates', [link.get('published') for link in links[:3]])
-              host=urllib.parse.urlsplit(url).hostname
-              eligible=[x for x in links if urllib.parse.urlsplit(x.get("url") or '').hostname==host and x.get("published")]
-              if 'apple.com' in host:
-                  import re
-                  eligible=[x for x in eligible if re.search('quarter|reports|earning',x.get('text') or '', re.I)]
-              print('eligible',len(eligible))
-              for x in eligible[:1]:
-                  body=check(api+'/api/agent-reach/read',{'url':x['url'],'max_chars':16000})
-                  print('article',host,body.get('status'),body.get('failure_kind'),len(body.get('content') or ''),body.get('published'))
-              time.sleep(1)
-          PY
+          def investigate(kind,q):
+              route, data={
+                  'trend':('/trending/scan',dict(asset_name=q,query=q+' past 7 days',category='general',mode='auto')),
+                  'stock':('/scout/analyze',dict(ticker=q,query=q+' latest earnings release, investor relations and regulatory filings')),
+                  'brand':('/brandshield/scan',dict(brand_name=q)),
+                  'person':('/personal/scan',dict(name=q))
+              }[kind]
+              r=check(api+'/api'+route,data)
+              report=r.get("unified_report") or {}
+              notes=report.get('processing_notes') or {}
+              a=notes.get('task_answer') or {}
+              obs=a.get('observations') or []
+              print('RESULT',q,r.get('investigation_status'),a.get('summary'),len(obs))
+              print('CITATIONS',[(x.get('source_url'),x.get('published_at'),x.get('content_role'),str(x.get('text'))[:115]) for x in obs[:3]])
+              if not obs:
+                  print('KEYS',list(r),list(notes))
+                  def inspect(x):
+                      if isinstance(x,dict):
+                          for k,v in x.items():
+                              if k in ['discovery_funnel','read_attempts','acquisition_gaps','discovery_queries','planned_source_reads']:
+                                  print('TRACE',k,str(v)[:2100])
+                              elif isinstance(v,dict): inspect(v)
+                  inspect(r)
+              return bool(obs) and all(all(o.get(k) for k in ('source_url','text','passage_id','evidence_id')) for o in obs)
+          for k,q in [('stock','AAPL'),('brand','Samsung Galaxy S24'),('trend','OpenAI')]:
+              print('CITED',q,investigate(k,q))

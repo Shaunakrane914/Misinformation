@@ -58,6 +58,10 @@ export function desk(
   verify,
 ) {
   const { r, records, passages, collections, lead, challenge, all, mode } = report;
+  const discussion = collections.get('Discussion') || [];
+  const publishers = new Map();
+  for (const row of records) publishers.set(row.publisher, (publishers.get(row.publisher) || 0) + 1);
+  const ranked = [...publishers].sort((a, b) => b[1] - a[1]);
   const demo = mode === 'demo';
   const $ = (sel) => root.querySelector(sel);
   const session = new AbortController();
@@ -105,6 +109,7 @@ export function desk(
   const readings = report.reported.length ? report.reported : records;
   const unit = report.reported.length ? 'Reported items' : 'Records';
   let storyIndex = -1,
+    platform = '',
     publisher = '',
     when = '',
     grouped = false,
@@ -113,6 +118,7 @@ export function desk(
   const dateKey = (row) =>
     Number.isFinite(Date.parse(row.date)) ? new Date(row.date).toISOString().slice(0, 10) : 'Undated';
   function reference(row) {
+    if (row?.social) return null;
     return row && (records.includes(row) ? row : report.byId.get(row.id));
   }
   function focusTags() {
@@ -134,6 +140,7 @@ export function desk(
       : '';
   }
   function resetFilters() {
+    platform = '';
     publisher = '';
     when = '';
     grouped = false;
@@ -142,18 +149,21 @@ export function desk(
   const rows = () => collections.get(collection) || [];
   const matches = (row) =>
     !phrase ||
-    [row.title, row.publisher, row.id, row.raw.passage_id, ...lines(row)].some(
+    [row.title, row.publisher, row.social?.platform, row.id, row.raw.passage_id, ...lines(row)].some(
       (x) => typeof x === 'string' && x.toLowerCase().includes(phrase.toLowerCase()),
     );
   const filtered = () =>
     rows().filter(
       (row) =>
         matches(row) &&
+        (!platform || row.social?.platform === platform) &&
         (!publisher || row.publisher === publisher) &&
         (!when || dateKey(row) === when) &&
         (!grouped || group?.all_source_ids.includes(row.id)),
     );
-  const position = (row) => `<small>${esc(row.publisher)} · ${esc(dateLabel(row.date))}</small>`;
+  const position = (row) => row.social
+    ? `<small><b>${esc(row.social.platform)}</b> · ${esc(row.social.status)}${row.social.status === 'Undated' ? '' : ' · ' + esc(dateLabel(row.date))}</small>`
+    : `<small>${esc(row.publisher)} · ${esc(dateLabel(row.date))}</small>`;
   const sourceButton = (row, title) =>
     `<button class="entry ${active === row ? 'picked' : ''}" data-select="${row.key}" aria-pressed="${active === row}">${position(row)}<strong>${highlight(title || row.title, phrase)}</strong></button>`;
   const tabs = ['Brief', 'Sources', 'Trace', 'Method'];
@@ -176,7 +186,7 @@ export function desk(
       ${savedLink ? `<a href="${savedLink}">Open stored record ↗</a>` : ''}</div>
       <div class="queryline"><h1 tabindex="-1">${demo ? esc(report.query).replace('completed', '<button class="keyword" data-word="completed" title="Trace this word across publications">completed</button>') : esc(report.query)}</h1>
       <button data-action="export">Export ↓</button></div></div>
-      <nav class="sections" aria-label="Report sections">${tabs.map((t) => `<button data-tab="${t}" aria-current="${tab === t ? 'page' : 'false'}">${t}${t === 'Sources' ? ' <small>' + records.length + '</small>' : ''}</button>`).join('')}</nav>
+      <nav class="sections" aria-label="Report sections">${tabs.map((t) => `<button data-tab="${t}" aria-current="${tab === t ? 'page' : 'false'}">${t}${t === 'Sources' && records.length ? ' <small>' + records.length + '</small>' : ''}</button>`).join('')}</nav>
       <div class="spread" data-viewing="${tab}"><div id="pane"></div><aside id="reader" aria-label="Source inspector"></aside></div>`;
   }
   function switcher() {
@@ -189,6 +199,28 @@ export function desk(
       <button aria-label="Previous item" data-story="${storyIndex - 1}" ${storyIndex < 1 ? 'disabled' : ''}>←</button>
       <button aria-label="Next item" data-story="${storyIndex + 1}" ${storyIndex === readings.length - 1 ? 'disabled' : ''}>→</button>
     </div>`;
+  }
+  function overview() {
+    const measures = [
+      ['Records', records.length, 'data-collection="Records"'],
+      ['Publishers', publishers.size, 'data-tab="Method"'],
+      ['Passages', passages.length, 'data-collection="Passages"'],
+      ['Social leads', discussion.length, 'data-collection="Discussion"'],
+    ].filter(([, n]) => n);
+    if (!measures.length) return '';
+    return `<nav class="coverage" aria-label="Report coverage">${measures.map(([label, n, attr]) =>
+      `<button ${attr}><strong>${n}</strong><span>${label}</span></button>`).join('')}</nav>`;
+  }
+  function socialFilters() {
+    if (collection !== 'Discussion') return '';
+    const platforms = new Map();
+    for (const row of discussion) {
+      const name = row.social.platform;
+      platforms.set(name, (platforms.get(name) || 0) + 1);
+    }
+    return `<div class="social-filters"><p>Unverified leads · Check the original post before relying on it.</p>
+      ${[['', discussion.length], ...platforms].map(([name, n]) =>
+        `<button data-platform="${esc(name)}" aria-pressed="${platform === name}">${esc(name || 'All')} <b>${n}</b></button>`).join('')}</div>`;
   }
   function brief() {
     const item = readings[storyIndex];
@@ -225,7 +257,7 @@ export function desk(
       : esc(report.detail);
     return (
       switcher() +
-      `<div class="folio">${esc(lead?.kind || 'Research result')}<button data-action="why">Why this leads ↗</button></div>
+      `<div class="folio">${esc(lead?.kind || 'Research result')}${lead ? '<button data-action="why">Why this leads ↗</button>' : ''}</div>
       <h2 class="answer">${esc(report.headline)}</h2>
       ${lead ? '<button class="attribution" data-select="' + lead.key + '">' + esc(lead.publisher) + ' · ' + esc(dateLabel(lead.date)) + ' ↗</button>' : ''}
       <div class="summary">${text}</div>
@@ -235,10 +267,11 @@ export function desk(
         ${lead ? `<button class="primary" data-action="lead">${active === lead ? 'Read source' : 'Return to lead'} ↗</button>` : ''}
         ${demo ? '<button data-select="' + report.byId.get('record-7').key + '">Read issuer update ↗</button>' : ''}
 
-        ${passages.length ? '<button data-collection="Passages">' + passages.length + ' passages</button>' : ''}
-        ${report.reported.length || records.length < 2 ? '<button data-collection="Records">' + records.length + (records.length === 1 ? ' record' : ' records') + '</button>' : ''}
         ${phrase ? `<button data-tab="Sources">Find “${esc(clip(phrase, 36))}”</button>` : ''}
       </div>
+      ${overview()}
+      ${discussion.length && !lead ? `<section class="counter"><div class="folio">Unverified social leads</div>
+        ${discussion.slice(0, 2).map(row => sourceButton(row)).join('')}</section>` : ''}
       ${
         lead && opposite && opposite !== lead && (!lead.id || lead.id !== opposite.id)
           ? `<section class="counter"><div class="folio">Conflicting report
@@ -251,7 +284,7 @@ export function desk(
   }
   function timeline() {
     return records.length > 1
-      ? `<div class="trace-head"><span>Publication time · UTC</span><button data-tab="Trace">Explore Trace ↗</button></div><div id="plot" class="compact"></div>`
+      ? `<div class="trace-head"><span>Publication time · UTC</span><button data-tab="Trace">Trace publications ↗</button></div><div id="plot" class="compact"></div>`
       : '';
   }
   function filterBar() {
@@ -266,7 +299,7 @@ export function desk(
   function sources() {
     return `<div class="browse"><select aria-label="Collection" id="collection">${[...collections].map(([k, items]) => option(k, k + ' · ' + items.length, collection)).join('')}</select>
         <input type="search" id="find" aria-label="Search this collection" maxlength="150" placeholder="Search this collection" value="${esc(phrase)}"></div>
-      ${filterBar()}${focusTags()}<div id="index"></div>`;
+      ${socialFilters()}${filterBar()}${focusTags()}<div id="index"></div>`;
   }
   function index() {
     const found = filtered();
@@ -279,7 +312,7 @@ export function desk(
     if (offset >= found.length) offset = Math.max(0, Math.floor((found.length - 1) / count) * count);
     $('#index').innerHTML =
       `<div class="folio" role="status">${found.length} of ${rows().length} · ${esc(collection)}
-      ${phrase || publisher || when || grouped ? '<button data-action="clear">Clear filters</button>' : ''}</div>
+      ${phrase || platform || publisher || when || grouped ? '<button data-action="clear">Clear filters</button>' : ''}</div>
       ${
         found
           .slice(offset, offset + count)
@@ -342,7 +375,7 @@ export function desk(
     const counts = experiment(report, group);
     const n = group?.all_source_ids.length || 0;
     return `<div class="trace-head"><h2>Publication trace</h2><div class="toggles">
-      <button data-view="flat" aria-pressed="${!spatial}">Flat</button><button data-view="depth" aria-pressed="${spatial}">Spatial</button><button data-action="matches">Table ↓</button></div></div>
+      <button data-view="flat" aria-pressed="${!spatial}">Publishers</button><button data-view="depth" aria-pressed="${spatial}">Passages</button><button data-action="matches">Table ↓</button></div></div>
       <div class="trace-find"><div class="toggles"><button data-analysis="words" aria-pressed="${!claimMode && !groupMode}">Words</button>${group ? `<button data-analysis="group" aria-pressed="${groupMode}">Group</button>` : ''}<button data-analysis="links" aria-pressed="${claimMode}" ${roles.size ? '' : 'disabled title="No fully resolved claim links"'}>Claim links</button></div>
       ${claimMode || groupMode ? '' : '<input type="search" id="traceFind" aria-label="Find words across records" placeholder="Find words across records" maxlength="150" value="' + esc(phrase) + '">'}
       <span role="status" id="traceTotal"></span></div>
@@ -350,7 +383,7 @@ export function desk(
       <div id="plot" class="${spatial ? 'model' : 'overhead'}"></div>
       <div class="legend"><span>Publication time · UTC</span><span>${records.filter((x) => !Number.isFinite(Date.parse(x.date))).length} undated</span></div>
       <p class="muted">${spatial ? 'Drag to rotate. Select a layer to read its passage. Up to 12 layers per record.' : 'Each row represents a publisher.'} ${claimMode ? 'Green supports · Coral contradicts.' : 'Search covers titles and supplied text.'}</p>
-      ${spatial ? '<div class="actions model-controls"><button data-rotate="-1" aria-label="Rotate left">↶</button><button data-rotate="1" aria-label="Rotate right">↷</button><button data-elevation="-1">Lower</button><button data-elevation="1">Raise</button><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-action="reset">Reset view</button></div>' : ''}
+      ${spatial ? '<div class="actions model-controls"><button data-rotate="-1" aria-label="Rotate left">↶</button><button data-rotate="1" aria-label="Rotate right">↷</button><button data-elevation="-1">Lower</button><button data-elevation="1">Raise</button><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-action="reset">Reset</button></div>' : ''}
       ${
         group
           ? `<div class="counter"><div class="folio">Related coverage</div>
@@ -375,12 +408,10 @@ export function desk(
       <div class="folio">Matching records · Table</div><div class="trace-list" tabindex="-1"></div>`;
   }
   function publisherFigure() {
-    const counts = new Map();
-    for (const row of records) counts.set(row.publisher, (counts.get(row.publisher) || 0) + 1);
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const top = ranked.slice(0, tab === 'Brief' ? 3 : 5);
     return `<section class="publishers"><h3>Records by publisher</h3>
       ${top.map(([name, count]) => `<button data-publisher="${esc(name)}"><span>${esc(name)}</span><meter min="0" max="${records.length}" value="${count}"></meter> ${count}</button>`).join('')}
-      <small>Showing ${top.length} of ${counts.size} publisher labels · ${records.length} records</small></section>`;
+      <small>Showing ${top.length} of ${publishers.size} publisher labels · ${records.length} records</small></section>`;
   }
   function method() {
     const notes = r.processing_notes,
@@ -403,8 +434,11 @@ export function desk(
   function reader() {
     const box = $('#reader');
     if (!active) {
-      box.innerHTML =
-        '<div class="folio">Source inspector</div><p>No readable sources arrived with this result. Review Method for details.</p>';
+      box.innerHTML = tab === 'Brief' && discussion.length
+        ? '<div class="folio">Source inspector</div><p>Select a social lead to check its origin and what Aegis retrieved.</p>'
+        : tab === 'Sources' && rows().length
+        ? '<div class="folio">Source inspector</div><p>Select a matching source to read it here.</p>'
+        : '<div class="folio">Source inspector</div><p>No readable sources arrived with this result. Review Method for details.</p>';
       return;
     }
     const row = active;
@@ -438,6 +472,7 @@ export function desk(
       ${texts.length > 1 ? `<div class="controls"><button data-pass="-1" aria-label="Previous excerpt" ${pass ? '' : 'disabled'}>←</button>${pass + 1} of ${texts.length} excerpts<button data-pass="1" aria-label="Next excerpt" ${pass < texts.length - 1 ? '' : 'disabled'}>→</button></div>` : ''}
       <blockquote>${selected ? highlight(selected, term) : 'No excerpt supplied.'}</blockquote>
       ${row.kind === 'Previews' ? `<p class="caution">Acquisition preview · ${esc(row.raw.qualification_status || 'Unassessed')}</p>` : ''}
+      ${row.social ? `<p class="caution">Unverified lead · ${esc(row.publisher)}<br>${esc(row.social.disclosure || 'This discussion is separate from the evidence for the claim.')}</p>` : ''}
       ${row.kind === 'Leads' ? '<p>Discovery lead only</p>' : ''}
       ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noreferrer noopener">Open original ↗</a>` : ''}
       ${
@@ -478,7 +513,7 @@ export function desk(
               .join(''),
           )
           .join('')}
-      </details>`;
+      </details>${tab === 'Brief' && publishers.size > 1 ? publisherFigure() : ''}`;
   }
   function pair(a, b) {
     const candidates = records.filter((row) => row !== reference(a.row));
@@ -562,6 +597,7 @@ export function desk(
       pass,
       tab,
       collection,
+      platform,
       offset,
       phrase,
       publisher,
@@ -660,12 +696,26 @@ export function desk(
       });
     }
   }
-  function go(t, c) {
+  function syncSelection() {
+    const found = filtered();
+    if (!found.includes(active)) {
+      active = found[0];
+      pass = 0;
+    }
+  }
+  function go(t, c, clearSearch = false) {
     remember();
     tab = t;
+    if (clearSearch) phrase = '';
+    if (t === 'Brief' && (!active || active.social)) {
+      active = readings[storyIndex] || lead;
+      pass = 0;
+    }
+    if (t === 'Sources' && !c) syncSelection();
     if (c) {
       collection = c;
       resetFilters();
+      syncSelection();
       const position = filtered().indexOf(active);
       if (position >= 0) offset = Math.floor(position / count) * count;
     }
@@ -695,7 +745,9 @@ export function desk(
     if (e.target.id === 'find') {
       phrase = e.target.value.trim();
       offset = 0;
+      syncSelection();
       index();
+      window.AegisField?.setReaderState?.({ tab, activeUrl: active?.url || '' });
       reader();
     }
   });
@@ -708,6 +760,8 @@ export function desk(
     if (id === 'collection') {
       collection = value;
       resetFilters();
+      active = filtered()[0];
+      pass = 0;
       paint();
       $('#collection').focus({ preventScroll: true });
     }
@@ -715,7 +769,9 @@ export function desk(
       if (id === 'publisher') publisher = value;
       else when = value;
       offset = 0;
+      syncSelection();
       index();
+      window.AegisField?.setReaderState?.({ tab, activeUrl: active?.url || '' });
       reader();
     }
     if (id === 'scrub') jump(value);
@@ -729,6 +785,14 @@ export function desk(
     const target = e.target.closest('button');
     if (!target) return;
     const d = target.dataset;
+    if (d.platform != null) {
+      platform = d.platform;
+      offset = pass = 0;
+      active = filtered()[0];
+      paint();
+      $('[data-platform][aria-pressed="true"]').focus({ preventScroll: true });
+      return;
+    }
     if (d.publisher) {
       remember();
       resetFilters();
@@ -782,7 +846,7 @@ export function desk(
     }
     if (d.tab === 'Sources' && tab === 'Brief' && storyIndex >= 0) return go('Sources', unit);
     if (d.tab) return go(d.tab);
-    if (d.collection) return go('Sources', d.collection);
+    if (d.collection) return go('Sources', d.collection, !!target.closest('.coverage'));
     if (d.select != null) return select(all[Number(d.select)]);
     if (d.pair != null) return pair({ row: lead, pass: 0 }, { row: all[d.pair], pass: 0 });
     if (d.page) {
@@ -854,6 +918,7 @@ export function desk(
       case 'clear':
         phrase = '';
         resetFilters();
+        syncSelection();
         paint();
         $('#find').focus();
         break;
@@ -868,6 +933,7 @@ export function desk(
           pass,
           tab,
           collection,
+          platform,
           offset,
           phrase,
           publisher,

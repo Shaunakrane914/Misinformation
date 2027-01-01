@@ -29,6 +29,19 @@ export function safeUrl(value) {
   } catch {}
   return '';
 }
+const platformNames = new Map([
+  ['twitter', 'X'], ['x', 'X'], ['reddit', 'Reddit'], ['youtube', 'YouTube'], ['instagram', 'Instagram'],
+]);
+function discussionInfo(raw) {
+  const channel = plain(raw.platform || raw.channel).toLowerCase();
+  const platform = platformNames.get(channel) || channel || 'Other';
+  const meta = raw.metadata || {};
+  const dated = Number.isFinite(Date.parse(raw.published_at || raw.timestamp || raw.published));
+  const recent = dated && meta.alert_status === 'RECENT_LEAD' && meta.alert_eligible === true;
+  const status = !dated ? 'Undated' : recent ? 'Recent lead'
+    : meta.alert_status === 'HISTORICAL_DISCUSSION' ? 'Earlier discussion' : 'Discussion';
+  return { platform, status, disclosure: plain(meta.honest_disclosure) };
+}
 function item(raw, kind, parent) {
   const r = typeof raw === 'string' ? { text: raw } : raw;
   const url = safeUrl(r.url || r.source_url || r.canonical_url || parent?.url);
@@ -148,7 +161,10 @@ export function project(data, mode, query) {
   extra('Competitive context', intelligence.competitive_context ?? data.competitive_context);
   extra('Findings', r.finding_details?.length ? r.finding_details : r.findings);
   extra('Leads', r.discovery);
-  extra('Discussion', r.social_signals ?? data.social_signals);
+  const discussion = list(r.social_signals ?? data.social_signals).map(raw => ({
+    ...item(raw, 'Discussion'), social: discussionInfo(raw),
+  })).sort(newest);
+  put('Discussion', discussion);
   extra('Previews', (r.scrape_showcase ?? data.scrape_showcase)?.scraped_sources);
   extra('Background', [
     ...list(intelligence.reference_background?.sources),
@@ -198,6 +214,9 @@ export function project(data, mode, query) {
   } else if (failed || verification === 'RETRIEVAL_FAILED') {
     headline = 'Aegis couldn’t retrieve evidence.';
     detail = plain(acquisition?.message) || plain(data.explanation) || plain(r.summary) || 'The search could not establish an answer.';
+  } else if (discussion.length && !records.length && !passages.length && !lead) {
+    headline = 'Social posts surfaced, but no supporting records were found.';
+    detail = 'These leads can help you follow the discussion. They do not establish the claim or show how widely it spread.';
   } else if (topic && !reported.some(row => time(row.date) && linked(row))) {
     headline = 'No dated reporting established a trend.';
     detail = 'Undated sources can provide background. They do not show what is happening now.';

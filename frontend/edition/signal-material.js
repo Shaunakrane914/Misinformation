@@ -10,6 +10,7 @@ uniform int pass;
 uniform vec2 viewport, mouse, shift;
 uniform float time, span, split, apart, activity, focus;
 uniform int density;
+uniform vec3 press;
 out vec3 norm, point, coat;
 out vec2 uv;
 out vec4 speck;
@@ -82,9 +83,18 @@ void main(){
    gl_Position=vec4(lightSpace(w)*2.-1.,1.);
    return;
  }
- float radius=length(w.xy/(1.-w.z*.23)-mouse);
- float sweep=soft((radius-.115)*13.)*activity;
+ float wave=0.,sweep=0.;
  if(mote){
+   // A travelling pressure front in projected space. The solid surface
+   // stays in place so strand picking and citation anchors remain exact.
+   vec2 screen=w.xy/(1.-w.z*.23);
+   vec2 delta=screen-mouse;
+   float radius=length(delta);
+   float age=clamp(time-press.z,0.,1.25);
+   wave=soft((length(screen-press.xy)-age*1.65)*10.)*(1.-age*.8);
+   sweep=soft((radius-.15)*9.)*activity;
+   w.xy+=delta*(sweep*.48)+wave*(screen-press.xy)*.12;
+   w.z+=wave*.165;
    vec3 poles=vec3(hash(seed+1u),hash(seed+8u),hash(seed+6u))-.5;
    float drift=.008+.018*rnd*rnd;
    if(dust){
@@ -113,6 +123,8 @@ void main(){
    brightness*=(.47+.53*blocked)*(.86+.24*w.z);
    float warm=step(.52,band);
    coat=mix(vec3(1.,.967,.921),vec3(1.24,.081,.023),warm)*brightness;
+   coat+=vec3(1.,.39,.17)*(wave*1.55+sweep*.48);
+   gl_PointSize+=1.8*wave;
    speck=vec4(rnd,blur,dust?.45:.96,beam);
    if(split>.33&&band>.08&&band<.92)gl_PointSize=0.;
  }
@@ -128,7 +140,7 @@ in vec2 uv;
 in vec4 speck;
 in float band,blocked;
 flat in int strand;
-uniform int selected;
+uniform int selected, sourceCount;
 out vec4 result;
 float strip(float x,float width){float a=x/width;return exp(-a*a);}
 float hash(vec2 p){
@@ -136,11 +148,14 @@ float hash(vec2 p){
  return fract((p3.x+p3.y)*p3.z);
 }
 void main(){
+ // Map all faces of the same source together, even while the first
+ // batch has fewer than six pages. Picking uses the same grouping.
+ int source=strand%sourceCount;
  if(pass==3){
-   result=vec4(float(strand+1)*32./255.,0.,0.,1.);
+   result=vec4(float(source+1)*32./255.,0.,0.,1.);
    return;
  }
- bool highlight=selected==strand;
+ bool highlight=selected==source;
  bool mute=selected>=0&&!highlight;
  if(split>.21&&band>.08&&band<.92)discard;
  if(pass==0){result=vec4(0.);return;}

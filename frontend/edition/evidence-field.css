@@ -83,7 +83,7 @@ html.has-aegis-field .ae-footer {
 .aegis-sources {
   --as-ink: #f0f4f8;
   --as-muted: #9aa8ba;
-  --as-dim: #748398;
+  --as-dim: #a1aec1;
   --as-rule: rgba(255, 255, 255, 0.1);
   --as-coral: #ff715b;
   --as-emerald: #34d399;
@@ -252,3 +252,56 @@ html.has-aegis-field .ae-footer {
     background: rgba(7, 10, 15, 0.64);
   }
 }
+
+.field-motion {
+  background: transparent;
+  border: 0;
+  color: #bdbec5;
+  min-height: 42px;
+  min-width: 42px;
+  padding: 0;
+  font: 500 15px DM, Arial, sans-serif;
+  cursor: pointer;
+}
+.field-motion:hover { color: white; }
+.field-source:not([hidden]) {
+  position: fixed;
+  z-index: 100;
+  bottom: max(18px,env(safe-area-inset-bottom));
+  right: 4vw;
+  width: min(92vw,420px);
+  padding: 14px 18px;
+  box-sizing: border-box;
+  background: #131418f5;
+  color: #fff;
+  border-left: 3px solid #ff755c;
+  font: 500 15px/1.4 DM, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+html.has-aegis-field .ed-start { touch-action: pan-y pinch-zoom; }
+
+/* Reading controls share the source list across active and restored reports. */
+.collection-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0 14px }
+.collection-tools input { flex:1 1 240px; min-width:0 }
+.collection-tools :is(input,select,button), .article-copy button {
+  color:var(--as-ink); background:#161e26; border:1px solid #ffffff30; padding:8px 12px;
+  min-height:40px; font:inherit; font-size:.84rem; border-radius:6px; max-width:100%; color-scheme:dark
+}
+.collection-tools small { flex-basis:100%; color:var(--as-dim) }
+.aegis-sources .article-copy,.aegis-sources li>span,.aegis-sources .related-articles { grid-column:2 }
+.aegis-sources li>span { color:var(--as-dim); font-size:.78rem }
+.aegis-sources .article-copy p,.aegis-sources .read-failures p {
+  margin:.4rem 0 .7rem; max-width:76ch; font-size:.97rem; line-height:1.6; color:#d5dde5
+}
+.aegis-sources li:has(.article-copy)>a { font-size:1.1rem; font-weight:550; line-height:1.35 }
+.aegis-sources .article-lead>a::before { content:"Highlight  /  "; color:var(--as-coral); font-size:.8rem }
+.aegis-sources .article-copy button[aria-pressed=true] { color:var(--as-coral); border-color:currentColor }
+.aegis-sources .article-copy summary,.aegis-sources .related-articles summary,.read-failures summary {
+  cursor:pointer; padding:.6rem 0; color:var(--as-coral)
+}
+.aegis-sources .related-articles a { display:block; margin-bottom:.6rem }
+.aegis-sources:has(.collection-tools)>ol { max-height:65svh; overflow-anchor:none }
+#workspace .aegis-sources>ol>li[hidden] { display:none }
+#workspace .aegis-sources>ol>li::before { background:none; width:auto; height:auto; box-shadow:none }
+#workspace .aegis-sources:has(.collection-tools),.aegis-sources:has(.collection-tools) { max-width:800px; box-sizing:border-box; backdrop-filter:blur(14px); background:#101821e8; padding:clamp(12px,2vw,30px) }
+@media(max-width:600px){.collection-tools select{flex:1 1 40%}.collection-tools input{flex-basis:100%}}

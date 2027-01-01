@@ -332,7 +332,10 @@ export async function ensureEvidenceField() {
   if (singleton) return singleton;
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) return null;
 
-  const T = await import('./three.module.min.js');
+  const [T, { ribbons, fieldInput }] = await Promise.all([
+    import('./three.module.min.js'), import('./field-orbit.js'),
+  ]);
+  if (singleton) return singleton;
   const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
   const layer = document.createElement('div');
@@ -477,6 +480,7 @@ export async function ensureEvidenceField() {
   crown.position.y = 1.66;
   coreGroup.add(crown);
   scene.add(coreGroup);
+  const ribbon = ribbons(T, scene);
 
   const raysGroup = new T.Group();
   const lanesGroup = new T.Group();
@@ -525,6 +529,29 @@ export async function ensureEvidenceField() {
 
   const cam = { yaw: -0.62, pitch: 0.48, dist: 21.0, targetX: -3.2, targetY: 0.5, targetZ: 0 };
   const lookAtVec = new T.Vector3();
+  const ray = new T.Raycaster();
+  function pickSource(x, y) {
+    ray.setFromCamera({ x, y }, camera);
+    let nearest = Infinity, result, nearby;
+    let gap = 18;
+    const point = new T.Vector3();
+    for (const entry of nodeEntries.values()) {
+      // Give small caps a finger-sized target. Direct intersections win.
+      point.set(entry.node.x, entry.capMesh.position.y, entry.node.z).project(camera);
+      const distance = Math.hypot((point.x - x) * innerWidth, (point.y - y) * innerHeight) / 2;
+      if (point.z > -1 && point.z < 1 && distance < gap) {
+        gap = distance;
+        nearby = entry.node.row;
+      }
+      const hit = ray.intersectObjects([entry.bodyMesh, entry.capMesh, entry.baseMesh])[0];
+      if (hit && hit.distance < nearest) {
+        nearest = hit.distance;
+        result = entry.node.row;
+      }
+    }
+    return result || nearby;
+  }
+  const view = fieldInput(requestRender, pickSource, reduced);
 
   function disposeGroup(group) {
     while (group.children.length) {
@@ -623,7 +650,7 @@ export async function ensureEvidenceField() {
   }
 
   function applyHighlights() {
-    const activeFocus = focusedKey || normalizeSourceUrl(readerActiveUrl) || (performance.now() < arrivalFocusUntil ? arrivalFocusKey : '');
+    const activeFocus = view.selected || focusedKey || normalizeSourceUrl(readerActiveUrl) || (performance.now() < arrivalFocusUntil ? arrivalFocusKey : '');
     let ringNode = null;
 
     for (const [key, entry] of nodeEntries.entries()) {
@@ -631,11 +658,11 @@ export async function ensureEvidenceField() {
       const laneMatch = !publisherFilter || row.publisher === publisherFilter ||
         (publisherFilter === 'other' && !layout.lanes.some((l) => l.host !== 'other' && l.host === row.publisher));
       const isFocused = activeFocus && key === activeFocus;
-      const dim = (!laneMatch || (Boolean(focusedKey || readerActiveUrl) && !isFocused));
+      const dim = !laneMatch || (Boolean(focusedKey || readerActiveUrl) && !isFocused);
       const meta = STATUS_META[row.status] || STATUS_META.fetched;
 
       entry.bodyMat.opacity = dim ? 0.18 : row.status === 'filtered' ? 0.58 : 0.92;
-      entry.capMat.opacity = dim ? 0.18 : row.status === 'filtered' ? 0.52 : 0.98;
+      entry.capMat.opacity = dim ? 0.18 : row.status === 'filtered' ? 0.8 : 0.98;
       entry.baseMat.opacity = dim ? 0.26 : 0.96;
       entry.edgeMat.color.setHex(isFocused ? 0xf8fafc : meta.edge);
       entry.edgeMat.opacity = isFocused ? 1.0 : dim ? 0.1 : row.status === 'qualified' ? 0.85 : 0.4;
@@ -665,7 +692,7 @@ export async function ensureEvidenceField() {
     layout = computeRadialLayout(classified.rows);
 
     // Track newest arriving article briefly so the camera glides with live evidence
-    if (classified.rows.length > prevCount && phase === 'harvesting') {
+    if (!view.paused && classified.rows.length > prevCount && phase === 'harvesting') {
       arrivalFocusKey = classified.rows[classified.rows.length - 1].key;
       arrivalFocusUntil = now + 2600;
     }
@@ -787,6 +814,7 @@ export async function ensureEvidenceField() {
     }
 
     rebuildOuterMarkers();
+    if (view.selected && !nodeEntries.has(view.selected)) view.clear();
     applyHighlights();
     paintNow();
     requestRender();
@@ -824,7 +852,7 @@ export async function ensureEvidenceField() {
   }
 
   function requestRender() {
-    if (document.hidden) return;
+    if (document.hidden || gl.isContextLost()) return;
     if (!raf) raf = requestAnimationFrame(tick);
   }
 
@@ -835,14 +863,24 @@ export async function ensureEvidenceField() {
     lastFrame = now;
 
     let animating = false;
-    if (!reduced.matches && !focusedKey && !readerActiveUrl && (phase === 'idle' || phase === 'harvesting' || phase === 'accepted' || phase === 'analysis')) {
+    if (!view.paused && !view.selected && !focusedKey && !readerActiveUrl && (phase === 'idle' || phase === 'harvesting' || phase === 'accepted' || phase === 'analysis')) {
       drift += dt * 0.032;
       animating = true;
     }
-    if (now < arrivalFocusUntil) animating = true;
+    if (!view.paused && now < arrivalFocusUntil) animating = true;
 
     const target = currentTargetPose(now);
-    const k = reduced.matches ? 1 : (1 - Math.exp(-dt * 4.8));
+    if (!focusedKey && !readerActiveUrl) {
+      target.yaw += view.x;
+      target.pitch += view.y;
+    }
+    ribbon.aspect.value = camera.aspect;
+    ribbon.strength.value = nodeEntries.size ? .18 : camera.aspect < 1 ? 1.12 : .7;
+    ribbon.pointer.value.set(view.pointerX, view.pointerY);
+    ribbon.age.value = Math.max(0, Math.min(2, (now - view.press) / 1000));
+    if (!view.paused && ribbon.age.value < 1) animating = true;
+    if (!view.paused && !nodeEntries.size) ribbon.clock.value += dt;
+    const k = view.paused ? 1 : (1 - Math.exp(-dt * 6));
     for (const prop of ['yaw', 'pitch', 'dist', 'targetX', 'targetY', 'targetZ']) {
       cam[prop] += (target[prop] - cam[prop]) * k;
       if (Math.abs(target[prop] - cam[prop]) > 0.003) animating = true;
@@ -850,7 +888,7 @@ export async function ensureEvidenceField() {
 
     for (const [key, entry] of nodeEntries.entries()) {
       const t0 = arrivalStart.get(key) ?? now - 1000;
-      const p = reduced.matches ? 1 : Math.min(1, Math.max(0, (now - t0) / 480));
+      const p = view.paused ? 1 : Math.min(1, Math.max(0, (now - t0) / 480));
       const eased = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p);
       if (p < 1) animating = true;
       const h = Math.max(0.04, entry.targetH * eased);
@@ -892,7 +930,10 @@ export async function ensureEvidenceField() {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    view.clear();
   });
+  canvas.addEventListener('webglcontextrestored', requestRender);
 
   singleton = {
     setPhase(nextPhase) {
@@ -932,6 +973,7 @@ export async function ensureEvidenceField() {
       return { phase, count: classified.rows.length, rows: classified.rows, lanes: layout.lanes, publisherTotals: layout.publisherTotals };
     },
     reset() {
+      view.clear();
       phase = 'idle';
       rawItems = [];
       harvest = null;

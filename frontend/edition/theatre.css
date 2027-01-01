@@ -445,7 +445,7 @@
 }
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   #cover.in-story {
-    min-height: max(100svh, 710px);
+    min-height: max(100svh, 640px);
   }
   #cover.in-story .mast {
     height: 66px;
@@ -738,7 +738,7 @@
 #stageArt {
   position: absolute;
   inset: 7% 0 2% 46%;
-  z-index: -1;
+  z-index: 0;
   overflow: hidden;
 }
 #stageArt #threads {
@@ -750,6 +750,7 @@
   max-width: clamp(580px, 50vw, 950px);
   padding-block: clamp(32px, 5.5svh, 84px);
   margin: 0;
+  position: relative;
 }
 .waiting .folio {
   color: var(--warm);
@@ -1043,144 +1044,12 @@
 #leader.drawn ~ #witness #stamp:before {
   display: none;
 }
-#cut #orbit {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: #eee;
-}
-#cut #orbit:hover {
-  color: var(--accent);
-}
 #threads {
   mask-image: radial-gradient(ellipse closest-side, black 82%, transparent 101%);
 }
-html:has(#observatory[open]) {
-  overflow: hidden;
-}
-#observatory {
-  --ink: #fff;
-  --accent: #ff5a40;
-  --warm: var(--accent);
-  background: radial-gradient(ellipse at 50% 45%, #201c1d, #0c0c0f 71%);
-  color: #fff;
-  position: fixed;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  max-width: 100vw;
-  max-height: 100dvh;
-  width: 100vw;
-  height: 100dvh;
-  overflow: hidden;
-  color-scheme: dark;
-  user-select: none;
-}
-#observatory::backdrop {
-  background: #0b0b0c;
-}
-#orbitStage {
-  position: absolute;
-  inset: 0 0 5% 13%;
-}
-#threads.unsupported + #dragTip {
-  display: none;
-}
-#orbitStage #threads {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100dvh;
-  mask-image: none;
-  touch-action: none;
-}
-#observatory button {
-  display: grid;
-  place-content: center;
-  min-width: 44px;
-  min-height: 44px;
-}
-.orbitHead,
-.orbitControls,
-.zoomOrbit {
-  display: flex;
-  align-items: center;
-}
-.orbitHead {
-  position: absolute;
-  top: 4%;
-  inset-inline: 4vw;
-  justify-content: space-between;
-  align-items: flex-start;
-  text-shadow: 0 1px 8px #09090a;
-  pointer-events: none;
-}
-#orbitTitle {
-  font-weight: 650;
-  font-size: clamp(26px, 3vw, 56px);
-  letter-spacing: -0.059em;
-}
-#orbitGuide {
-  font-size: 15px;
-  color: #d0cccb;
-  margin: 0.65em 0;
-}
-#exitOrbit {
-  font: 320 37px/1 DM;
-  background: #181719bd;
-  border-radius: 50%;
-  pointer-events: auto;
-}
-.orbitControls {
-  position: absolute;
-  bottom: max(4%, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  gap: 1.25em;
-  background: #151416d6;
-  backdrop-filter: blur(14px);
-  border: 1px solid #ffffff30;
-  border-radius: 13px;
-  padding: 7px 20px 7px 5px;
-  font-size: 15px;
-  white-space: nowrap;
-}
-.zoomOrbit {
-  border-right: 1px solid #ffffff33;
-  padding-right: 8px;
-}
-.zoomOrbit output {
-  font-variant-numeric: tabular-nums;
-  min-width: 4em;
-  text-align: center;
-}
-.zoomOrbit button {
-  font-size: 23px;
-}
-#part {
-  width: clamp(150px, 19vw, 340px);
-  accent-color: #ff593e;
-  cursor: ew-resize;
-  min-height: 38px;
-}
-#observatory #still:before {
-  display: block;
-}
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
-  #cut #orbit {
-    font-size: 12px;
-    gap: 5px;
-  }
-  #cut #orbit svg {
-    display: none;
-  }
-  .right-cut {
-    gap: 6px;
-  }
-  #cut #indexView {
-    font-size: 12px;
-  }
+  .right-cut { gap: 10px; }
+  #cut #indexView { font-size: 12px; }
   #cover:not(.editing) #dragTip {
     font-size: 0;
     white-space: nowrap;
@@ -1190,197 +1059,72 @@ html:has(#observatory[open]) {
     content: 'Swipe to trace';
     font-size: 11px;
   }
-  .orbitControls {
-    width: min(92%, 370px);
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 3px 7px;
-    padding: 10px 14px;
-    font-size: 14px;
-  }
-  .orbitControls label {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  #part {
-    grid-column: 2/4;
-    grid-row: 1;
-    width: 100%;
-    min-width: 0;
-  }
-  .zoomOrbit {
-    padding-right: 0;
-    border-right: 0;
-  }
-  #orbitGuide {
-    max-width: 65vw;
-    font-size: 13px;
-  }
 }
-@media (max-width: 390px) {
-  #cut #indexView {
-    font-size: 0;
-  }
-  #cut #indexView:before {
-    content: '86 sources ↗';
-    font-size: 12px;
-  }
+
+/* Engraved orbit dial behind the live strands. */
+#cover.in-story {
+  background: radial-gradient(ellipse 42% 60% at 71% 44%, #371a19, #1c1415 48%, transparent 86%), #0a0b0d;
 }
-@media (max-width: 360px) {
-  #cut #orbit {
-    font-size: 0;
-  }
-  #cut #orbit svg {
-    display: block;
-  }
-}
-#strandNote {
-  position: absolute;
-  left: 4vw;
-  top: 37%;
-  width: min(19vw, 320px);
-  text-shadow: 0 1px 9px #030306;
-  pointer-events: none;
-  isolation: isolate;
-}
-#strandNote:before {
+#instrument::before, #instrument::after {
   content: '';
   position: absolute;
-  inset: -30% -28%;
-  background: radial-gradient(ellipse, #0c0c0fe0 25%, transparent 72%);
+  pointer-events: none;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(86%, 75svh);
+  aspect-ratio: 1;
+  border-radius: 50%;
   z-index: -1;
 }
-.strandNav {
-  display: flex;
-  align-items: center;
-  gap: 0.45em;
-  margin-left: -0.7em;
-  font-size: 17px;
+#instrument::before {
+  border: 1px solid #ffbca528;
+  box-shadow: inset 0 0 60px #ff482409, 0 0 0 18px #ff583e05, 0 0 0 19px #ffbca511;
 }
-#strandIndex {
-  min-width: 7em;
-  text-align: center;
-  font:
-    600 12px/1.3 ui-monospace,
-    monospace;
-  letter-spacing: 0.05em;
-  color: #e0deda;
-  text-transform: uppercase;
+#instrument::after {
+  background: repeating-conic-gradient(#ffb19785 0 .2deg, transparent .24deg 3deg);
+  mask: radial-gradient(closest-side, transparent 97%, black 97.3% 99%, transparent 99.3%);
 }
-#strandNote button {
-  pointer-events: auto;
+#instrument:has(#threads:active)::before {
+  border-color: #ff775d99;
+  box-shadow: inset 0 0 80px #ff4a2933, 0 0 56px #ff4a291c;
 }
-#strandNote button:hover {
-  color: var(--warm);
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #cover.in-story { background: radial-gradient(ellipse 66% 31% at 50% 60%, #351917, transparent), #0a0b0d; }
+  #cover:not(.editing) #instrument { top: 41%; }
+  #instrument::before, #instrument::after { width: min(78%, 37svh); }
 }
-#strandNote #strandSource {
-  font:
-    600 12px/1.3 ui-monospace,
-    monospace;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+@media (max-height: 714px) and (max-aspect-ratio: 1/1) {
+  #cover.in-story .mast { height: 55px; }
+  #theatre { padding-top: 0; }
+  #sceneTitle, [data-scene='0'] #sceneTitle { font-size: min(11.5vw,6.5svh); }
+  #voice { font-size: 15px; }
+  .decisions { margin-top: 4px; }
+  #cover:not(.editing) #instrument { top: 43%; }
+  #cover.in-story .hero { margin-bottom: 2vh; }
+}
+
+#liveSource:not([hidden]) {
+  position: absolute;
+  bottom: 6%;
+  right: 7%;
+  width: min(82%, 360px);
+  padding: 10px 14px;
+  background: linear-gradient(90deg,#0d0d10f0,#0d0d10c9);
+  border-left: 2px solid var(--accent);
   text-align: left;
-  justify-content: start;
-  color: #ff826b;
-}
-#strandCopy {
-  color: #f6f4f2;
-  font-size: clamp(16px, 1.38vw, 23px);
-  line-height: 1.35;
-  letter-spacing: -0.022em;
-  margin: 0.25em 0;
-}
-#strandSource[hidden] + #strandCopy {
-  color: #c3c1be;
   font-size: 16px;
-  max-width: 15em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 990px), (max-aspect-ratio: 1/1) {
-  #strandNote {
-    top: 15%;
-    width: 30vw;
-  }
-  #strandCopy {
-    font-size: 15px;
-  }
+#liveSource small {
+  display: block;
+  color: var(--warm);
+  font: 12px/1.6 monospace;
 }
-@media (max-aspect-ratio: 1/1) {
-  #orbitStage {
-    inset: 22% 0 15%;
-  }
-  #strandNote {
-    top: calc(4% + 64px);
-    width: 92vw;
-  }
-  .strandNav {
-    float: right;
-    margin-right: -9px;
-    font-size: 14px;
-    gap: 0;
-  }
-  #strandIndex {
-    min-width: 4em;
-    font-size: 11px;
-  }
-  #strandNote #strandSource {
-    font-size: 10px;
-    letter-spacing: 0;
-    max-width: calc(100% - 141px);
-  }
-  #strandCopy {
-    clear: both;
-    font-size: 14px;
-    max-width: 26em;
-    margin: 0;
-  }
-  #strandSource[hidden] + #strandCopy {
-    font-size: 14px;
-    clear: none;
-    max-width: calc(100% - 148px);
-    padding-top: 4px;
-  }
+@media(min-width:851px) {
+  #workspace #stageArt { position: fixed; top: 13%; left: max(52%,600px); }
 }
-@media (max-height: 680px) and (max-aspect-ratio: 1/1) {
-  .orbitHead {
-    top: 2%;
-  }
-  #orbitGuide {
-    display: none;
-  }
-  #strandNote {
-    top: calc(2% + 36px);
-  }
-  #orbitStage {
-    inset: 24% 0 21%;
-  }
-  #strandCopy {
-    font-size: 13px;
-  }
-}
-@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
-  .orbitHead {
-    top: 2%;
-  }
-  #orbitGuide {
-    display: none;
-  }
-  #strandNote {
-    top: 17%;
-  }
-  #orbitStage {
-    inset: 0 0 12% 15%;
-  }
-  #strandCopy {
-    font-size: 13px;
-  }
-  .orbitControls {
-    display: flex;
-    gap: 3px;
-    width: max-content;
-    padding: 2px 8px;
-    max-width: 98vw;
-  }
-  #part {
-    width: 15vw;
-  }
+@media(max-width:850px) {
+  #liveSource:not([hidden]) { bottom: 8%; font-size: 13px; }
 }

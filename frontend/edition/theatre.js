@@ -130,7 +130,7 @@ export function theatre(cover, data, read) {
       }
     }
   }
-  $('indexView').textContent = 'Explore ' + report.records.length + ' sources ↗';
+  $('indexView').textContent = report.records.length + ' sources ↗';
   $('indexView').onclick = () => changeView(true);
   $('returnStory').onclick = () => changeView(false);
   document.addEventListener('keydown', (e) => {
@@ -165,11 +165,13 @@ export function theatre(cover, data, read) {
           : { claim: 3, topic: 2, company: 2, link: 1, brand: 0, person: 0, cross: 1 }[kind],
       );
     },
+    articles: sculpture.articles,
     research(stage, freeze = false) {
       const enabled = stage !== null;
       const canvas = $('threads');
       if (enabled !== researching) {
         researching = enabled;
+        if (!enabled) sculpture.articles([]);
         $('stageArt').hidden = !enabled;
         $(enabled ? 'stageArt' : 'instrument').prepend(canvas);
       }

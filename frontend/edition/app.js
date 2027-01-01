@@ -55,9 +55,11 @@ dialog.onclick = (e) => {
 function openDialog(name) {
   if (name === 'history') {
     const rows = window.AegisHistory.entries();
+    const jobs = window.AegisResearch.pending?.() || [];
     popup(
       'History',
       `<label for="recentSearch">Recent investigations on this browser</label><input id="recentSearch" type="search" placeholder="Search saved links"><div class="tool-list">` +
+        jobs.map(j => `<button data-resume="${esc(j.id)}"><strong>${esc(j.query)}</strong><small>Continue research</small></button>`).join('') +
         rows
           .map((r) => {
             const line = `<strong>${esc(r.query || 'Untitled report')}</strong><small>${esc(dateLabel(String(r.created_at || '')))}</small>`;
@@ -66,7 +68,7 @@ function openDialog(name) {
               : `<button data-report="${esc(r.id)}">${line}</button>`;
           })
           .join('') +
-        `</div>${!rows.length ? '<p class="muted">No saved links yet. The example stays out of your history.</p>' : ''}
+        `</div>${!rows.length && !jobs.length ? '<p class="muted">No saved links yet. The example stays out of your history.</p>' : ''}
     <a href="dashboard.html">Open dashboard ↗</a> · <a href="status.html">Find by ID ↗</a>`,
     );
     $('recentSearch').oninput = () => {
@@ -180,7 +182,7 @@ field.onkeydown = (e) => {
   }
 };
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('#ed-map[open],#specimen[open],#observatory[open]')) return;
+  if (document.querySelector('#ed-map[open],#specimen[open]')) return;
   if (
     e.key === '/' &&
     !e.ctrlKey &&
@@ -332,6 +334,10 @@ document.addEventListener('click', (e) => {
   if ('close' in a) dialog.close();
   if ('home' in a) back();
   if ('example' in a) demo();
+  if (a.resume && !current) {
+    const job = window.AegisResearch.pending().find(r => r.id === a.resume);
+    if (job) investigate(({scout:'company',trending:'topic',personal:'person',brandshield:'brand'})[job.agent], job.query, false, '', job);
+  }
   if (a.report && !current) investigate('saved', a.report);
 });
 $('search').onsubmit = (e) => {
@@ -396,7 +402,7 @@ async function direct(kind, q, signal, sourceUrl) {
   return data;
 }
 
-function investigate(kind, q, follow = false, origin = '') {
+function investigate(kind, q, follow = false, origin = '', resume = null) {
   if (current) return;
   if (!follow) clearMission();
   openWorkspace();
@@ -405,7 +411,7 @@ function investigate(kind, q, follow = false, origin = '') {
     marks: [],
     start: Date.now(),
     controller: new AbortController(),
-    steps: plan(kind),
+    steps: plan(kind), resume,
     q,
     step: 0,
     depth: follow ? undefined : $('depth').value || undefined,
@@ -433,6 +439,7 @@ async function step(run) {
   }
   let paused = false,
     shape = 0;
+  stageView.articles([]);
   stageView.research(shape);
   let stage = live
     ? 'Connecting to research'
@@ -458,7 +465,7 @@ async function step(run) {
     ${markControl(saved)}
     <div class="actions"><button id="pause">Pause display</button><button id="stopRun">Stop waiting</button></div>
     </section>`;
-  const articles = live ? window.AegisResearch.createArticleList($('liveArticles')) : null;
+  const articles = live || saved ? window.AegisResearch.createArticleList($('liveArticles')) : null;
   const pendingArticles = [];
   $('stopRun').onclick = stopWaiting;
   $('aim').value = run.focus || 'brief';
@@ -477,7 +484,10 @@ async function step(run) {
   $('waitingNote').textContent = explanation;
   const update = () => {
     if (current !== run || paused) return;
-    for (const event of pendingArticles.splice(0)) articles?.update(event);
+    if (pendingArticles.length && articles) {
+      for (const event of pendingArticles.splice(0)) articles.update(event);
+      stageView.articles(articles.getSnapshot().items);
+    }
     $('waitingNote').textContent = explanation;
     const elapsed = Math.floor((Date.now() - run.start) / 1000);
     $('elapsed').textContent = [Math.floor(elapsed / 60), elapsed % 60]
@@ -491,7 +501,7 @@ async function step(run) {
         since > 12 ? 'Last update ' + since + 's ago' : tracks.size ? '' : latest.label;
     }
     if (!latest && elapsed >= 15)
-      $('stats').textContent = 'No update yet. Keep this tab open or stop waiting.';
+      $('stats').textContent = 'Waiting for the next research update.';
     const ticks = (points) =>
       points
         .slice(-80)
@@ -521,6 +531,20 @@ async function step(run) {
     update(event) {
       if (current !== run) return;
       lastEvent = (Date.now() - run.start) / 1000;
+      if (event.job && !$('cancelJob')) {
+        $('stopRun').textContent = 'Leave running';
+        const btn = document.createElement('button');
+        btn.id = 'cancelJob';
+        btn.textContent = 'Cancel research';
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const cancelled = await window.AegisResearch.cancel(event.job).catch(() => false);
+          btn.textContent = cancelled ? 'Cancelled' : 'Retry cancellation';
+          btn.disabled = cancelled;
+        };
+        $('stopRun').after(btn);
+      }
+      if (event.reconnecting) stage = 'Reconnecting to saved research';
       if (event.startup_attempt > 1) stage = 'Still connecting to research';
       const stages = {
         request: 'Sending your search',
@@ -541,7 +565,7 @@ async function step(run) {
           event.phase === 'legacy'
             ? 'This request will return a single report.'
             : event.phase === 'harvesting'
-              ? 'The marks show when counts changed. Each article still needs to be checked.'
+              ? 'Read as articles arrive. Citation checks continue in the background.'
               : 'The marks show activity reported by the research service.';
       }
       if (event.phase === 'harvesting') {
@@ -582,7 +606,7 @@ async function step(run) {
             research_profile: run.depth,
           },
           progress,
-          { signal: run.controller.signal },
+          { signal: run.controller.signal, resume: run.resume },
         )
       : await direct(kind, q, run.controller.signal, run.sourceUrl);
     if (current !== run) return;
@@ -593,6 +617,7 @@ async function step(run) {
         data.verdict ||
         data.claim?.verdict ||
         data.evidence ||
+        (Array.isArray(data.social_signals) && data.social_signals.length) ||
         data.summary ||
         data.findings
       )
@@ -628,7 +653,7 @@ async function step(run) {
     clearInterval(run.timer);
     current = null;
     if (
-      paused ||
+      paused || articles?.reading?.() ||
       dialog.open ||
       content.querySelector('.marking').contains(document.activeElement) ||
       $('aim') === document.activeElement

@@ -21,6 +21,24 @@ async function run() {
   assert.match(project({verification_status:'RETRIEVAL_FAILED'},'claim','x').headline, /retrieve/);
   assert.match(project({verification_status:'SERVICE_ERROR'},'claim','x').headline, /unavailable/);
   assert.match(project({evidence:[{url:'https://example.org',text:'About'}]},'topic','x').headline,/No dated/);
+  const social = project({ unified_report: { social_signals: [
+    { platform: 'reddit', title: 'Undated post', metadata: {alert_status:'RECENT_LEAD', alert_eligible:true} },
+    { platform: 'twitter', title: 'Post', published_at: '2026-12-29T14:12:00Z',
+      metadata: { alert_status:'RECENT_LEAD', alert_eligible:true, honest_disclosure:'Preview only' } },
+    { platform: 'youtube', title: 'Clip', published_at: '2026-12-27T14:12:00Z',
+      metadata: { alert_status:'HISTORICAL_DISCUSSION', alert_eligible:false } },
+    { platform: 'instagram', title: 'Photo', published_at: '2026-12-28T14:12:00Z',
+      metadata: { alert_status:'RECENT_LEAD', alert_eligible:false } },
+  ] } }, 'topic', 'news');
+  const leads = social.collections.get('Discussion');
+  assert.deepEqual(leads.map(r => r.social.platform), ['X', 'Instagram', 'YouTube', 'Reddit']);
+  assert.deepEqual(leads.map(r => r.social.status), ['Recent lead', 'Discussion', 'Earlier discussion', 'Undated']);
+  assert.equal(leads[0].social.disclosure, 'Preview only');
+  assert.equal(social.records.length, 0);
+  assert.equal(social.lead, undefined);
+  assert.match(social.headline, /no supporting records/);
+  assert.equal(project({ social_signals: [ { platform: 'reddit', title: 'Discussion only' } ] },
+    'topic', 'news').collections.get('Discussion').length, 1);
   const sample = example();
   const demo = project(sample, 'demo', sample._meta.query);
   const group = demo.groups[0];

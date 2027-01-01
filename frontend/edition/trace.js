@@ -219,7 +219,6 @@ function projection(box, records, options) {
     if (!compact) {
       const current = hovered || selected;
       text(current?.publisher?.slice(0, 30) || 'Select a record', 16, 22, (dark?'#efeff3':'#352320'), 'left');
-      text(spatial ? '3D' : '2D', w - 18, 22, (dark?'#bfbfc5':'#4c3931'), 'right');
     }
   }
   function hit(e) {

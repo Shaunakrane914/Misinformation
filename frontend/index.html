@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="edition/navigation.css">
   <link rel="stylesheet" href="edition/theatre.css">
   <link rel="stylesheet" href="edition/reading.css">
+  <link id="aegis-evidence-field-css" rel="stylesheet" href="edition/evidence-field.css">
   <script defer src="aegis-nav.js"></script>
   <script defer src="agent-research-client.js"></script>
   <script type="module" src="edition/app.js"></script>
@@ -32,7 +33,7 @@
       <section id="theatre" aria-label="Follow the claim">
         <div id="instrument">
           <canvas id="threads" aria-hidden="true"></canvas>
-          <span id="dragTip" aria-hidden="true">Drag through the case · Click to orbit</span>
+          <span id="dragTip" aria-hidden="true">Drag through the case · Tap a source</span>
           <svg id="leader" aria-hidden="true"><path/><circle r="5"/></svg>
           <button id="witness" type="button">
             <span id="stamp"></span>
@@ -60,17 +61,16 @@
         <div id="cut">
           <nav id="chapters" aria-label="Case timeline"></nav>
           <div class="right-cut">
-            <button id="orbit" type="button" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 8V2H8M12 2H18V8M18 12V18H12M8 18H2V12"/></svg> Orbit 3D</button>
             <button id="still" aria-label="Pause motion" title="Pause motion"></button>
-            <button id="indexView">Explore 86 sources ↗</button>
+            <button id="indexView">86 sources ↗</button>
           </div>
         </div>
       </section>
       <div class="title-row">
         <button id="returnStory">← Back to story</button>
         <h1 id="headline">Source index</h1>
-        <div class="views" role="group" aria-label="Example visualization">
-          <button id="reliefView" aria-pressed="true">3D Relief</button><span aria-hidden="true">/</span><button id="mapView" aria-pressed="false">2D Map</button>
+        <div class="views" role="group" aria-label="Group publications">
+          <button id="reliefView" aria-pressed="true">Publication order</button><span aria-hidden="true">/</span><button id="mapView" aria-pressed="false">Publishers</button>
         </div>
       </div>
       <div id="art">
@@ -112,7 +112,7 @@
           </div>
           <p id="error" role="alert"></p>
         </form>
-        <button class="example" data-example>Open full example</button>
+        <button class="example" data-example>Read case report</button>
         <noscript><p>Enable JavaScript to investigate or <a href="agents.html">browse the tools</a>.</p></noscript>
       </div>
 
@@ -126,40 +126,10 @@
         <button type="button" data-agents>Agents</button>
       </header>
       <nav id="missions" hidden aria-label="Investigations in this session"></nav>
-      <div id="stageArt" aria-hidden="true" hidden></div>
+      <div id="stageArt" hidden><button type="button" id="liveSource" hidden></button></div>
       <div id="content"></div>
     </section>
   </main>
-  <dialog id="observatory" aria-labelledby="orbitTitle">
-    <div id="orbitStage"></div>
-    <div class="orbitHead">
-      <div><h2 id="orbitTitle">Check claims. See sources.</h2>
-        <p id="orbitGuide">Drag to rotate · Scroll or pinch to zoom</p>
-      </div>
-      <button id="exitOrbit" autofocus aria-label="Return to the case">×</button>
-    </div>
-    <section id="strandNote" aria-label="Six sources from the fictional case">
-      <div class="strandNav">
-        <button id="prevStrand" aria-label="Previous strand">←</button>
-        <span id="strandIndex">6 sources</span>
-        <button id="nextStrand" aria-label="Next strand">→</button>
-      </div>
-      <div aria-live="polite" aria-atomic="true">
-        <button id="strandSource" hidden></button>
-        <p id="strandCopy"></p>
-      </div>
-    </section>
-    <div class="orbitControls">
-      <div class="zoomOrbit">
-        <button id="lessZoom" aria-label="Zoom out">−</button>
-        <output id="magnification">100%</output>
-        <button id="moreZoom" aria-label="Zoom in">+</button>
-      </div>
-      <label for="part">Separate strands</label>
-      <input type="range" min="0" max="100" step="1" value="0" id="part">
-      <button id="resetOrbit">Reset</button>
-    </div>
-  </dialog>
   <dialog id="specimen" aria-labelledby="recordTitle">
     <button type="button" id="dismiss" aria-label="Close source inspector">×</button>
     <div class="split">
@@ -190,8 +160,9 @@
       <li><strong>Trace the wording.</strong> Select a publication or search for a phrase. Multiple reports can repeat the same source.</li>
       <li><strong>Compare passages.</strong> Check the original wording, its date and the conditions that change its meaning.</li>
     </ol>
-    <p>Drag the sculpture sideways or use the left and right arrows to move through the fictional case. The sculpture is illustrative. Select its annotation to inspect the quoted source. The source index follows 86 fictional publications in time order. Drag to tilt the relief. Select a column to inspect the corresponding story and neighboring sources. Height is illustrative and carries no credibility score. The red line counts publications in the preceding 30 minutes. Drag along it to browse in time order. The 2D map groups the same publications by publisher. A live investigation uses only the material returned for your search.</p>
-    <button class="primary" data-example>Explore the example →</button>
+    <p>Swipe or use the arrow keys to follow the fictional case. Select a strand to read its source. The source index orders 86 fictional publications by time. The red line counts publications in the preceding 30 minutes. Column heights are illustrative. Choose Publishers to see who reported each story.</p>
+    <p>During research, the strands follow the six most recently fetched pages. Select a headline to locate it in the full list. A fetched page may still be excluded from the final evidence.</p>
+    <button class="primary" data-example>Read case report →</button>
     <button data-open="menu">All tools</button>
     <p id="service" class="muted"></p>
   </template>

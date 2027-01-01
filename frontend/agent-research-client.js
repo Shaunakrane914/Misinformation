@@ -46,7 +46,102 @@
     let fieldRequested = false;
     let activePublisher = '';
     let filterStrip = null;
-    let section, heading, list, note;
+    let section, heading, list, note, tools, search, mode, topic, counts, unavailable;
+    let interacted = false;
+    const cards = new Map();
+    const saved = new Set();
+    let highlights = new Set();
+    try { for (const id of JSON.parse(root.localStorage.getItem('aegis.bookmarks') || '[]')) saved.add(id); } catch {}
+
+    function element(tag, label) {
+      const node = document.createElement(tag);
+      node.textContent = label;
+      return node;
+    }
+    function filter() {
+      if (!tools) return;
+      const text = search.value.toLowerCase().trim();
+      let visible = 0;
+      const pubs = new Set();
+      for (const [id, {row, item}] of cards) {
+        const matches = (!activePublisher || activePublisher === row.publisher.replace(/^www\./i, '') || activePublisher === row.publisher)
+          && (!topic.value || topic.value === row.category)
+          && (mode.value !== 'saved' || saved.has(id))
+          && (mode.value !== 'highlights' || highlights.has(id))
+          && (mode.value !== 'unique' || !row.duplicate_of)
+          && (!text || [row.title, row.publisher, row.author, ...row.passages].join(' ').toLowerCase().includes(text));
+        item.hidden = !matches;
+        if (matches) { visible++; pubs.add(row.publisher); }
+      }
+      counts.textContent = visible + ' of ' + cards.size + ' articles · ' + pubs.size + ' publishers';
+    }
+    function toolbar() {
+      tools = element('div','');
+      tools.className = 'collection-tools';
+      search = element('input','');
+      search.type = 'search';
+      search.placeholder = 'Search articles and publishers';
+      search.setAttribute('aria-label', search.placeholder);
+      mode = element('select','');
+      mode.setAttribute('aria-label', 'Article selection');
+      for (const [value, label] of [['all','All articles'],['unique','Hide copies'],['saved','Saved']]) mode.add(new Option(label,value));
+      topic = element('select','');
+      topic.setAttribute('aria-label', 'Topic');
+      topic.add(new Option('All topics',''));
+      counts = element('small','');
+      const order = element('select','');
+      order.setAttribute('aria-label','Sort articles');
+      for (const [key,label] of [['collected_at','Arrival'],['published_at','Latest'],['relevance','Relevance']]) order.add(new Option(label,key));
+      order.onchange = () => {
+        const key = order.value;
+        const ordered = [...cards.values()].sort(({row:a},{row:b}) => key === 'relevance' ? b[key]-a[key] :
+          key === 'published_at' ? b[key].localeCompare(a[key]) : a[key].localeCompare(b[key]));
+        for (const entry of ordered) list.appendChild(entry.item);
+      };
+      const download = element('button','Export articles');
+      download.type = 'button';
+      download.onclick = () => {
+        const data = [...cards.values()].filter(c => !c.item.hidden).map(c => c.row);
+        const link = element('a','');
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+        link.download = 'aegis-articles.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      };
+      tools.append(search, mode, topic, order, download, counts);
+      tools.addEventListener('input',filter);
+      section.insertBefore(tools,list);
+      for (const name of ['focusin','pointerdown','wheel','touchstart']) section.addEventListener(name, () => { interacted = true; }, {passive:true});
+    }
+    function card(row, item) {
+      if (!tools) toolbar();
+      cards.set(row.id,{row,item});
+      if (![...topic.options].some(o => o.value === row.category)) topic.add(new Option(row.category,row.category));
+      const meta = element('span',[row.published_at || 'Undated',row.category,row.author,
+        row.duplicate_of ? 'Repeated text' : ''].filter(Boolean).join(' · '));
+      const body = element('div','');
+      body.className = 'article-copy';
+      body.append(element('p', row.passages.slice(0,2).join(' ') || 'No complete excerpt available. The headline opens the original.'));
+      if (row.passages.length > 2) {
+        const more = element('details','');
+        more.append(element('summary','More from this article'),element('p',row.passages.slice(2).join(' ')));
+        body.append(more);
+      }
+      const save = element('button','');
+      save.type = 'button';
+      function paint() {
+        save.textContent = saved.has(row.id) ? 'Saved' : 'Save';
+        save.setAttribute('aria-pressed', String(saved.has(row.id)));
+      }
+      paint();
+      save.onclick = () => {
+        saved.has(row.id) ? saved.delete(row.id) : saved.add(row.id);
+        try { root.localStorage.setItem('aegis.bookmarks', JSON.stringify([...saved])); } catch {}
+        paint(); filter();
+      };
+      body.append(save);
+      item.append(meta,body);
+    }
 
     function updateRowsFromField() {
       if (!list || !fieldMod?.classifySources) return;
@@ -72,6 +167,7 @@
         }
       }
 
+      filter();
       if (section && sortedHosts.length >= 2 && typeof document.createElement === 'function' && section.insertBefore) {
         if (!filterStrip) {
           filterStrip = document.createElement('div');
@@ -153,7 +249,8 @@
           }
           const hostName = url.hostname.replace(/^www\./i, '');
           const cleanRow = { url: url.href, title: String(row.title || url.hostname), publisher: row.publisher || url.hostname };
-          collected.push(cleanRow);
+          const rich = Boolean(row.id && Array.isArray(row.passages));
+          collected.push(rich ? {...row,...cleanRow} : cleanRow);
           const item = document.createElement('li');
           item.className = 'is-new';
           item.setAttribute('data-status', 'fetched');
@@ -173,6 +270,7 @@
             item.addEventListener('focusout', blur);
           }
           item.append(link, publisher);
+          if (rich) card(collected.at(-1), item);
           list.appendChild(item);
           seen.add(url.href);
           heading.textContent = 'Sources (' + seen.size + ')';
@@ -194,18 +292,55 @@
           (event.unread_candidates ? ' Links left unread in this pass — ' + event.unread_candidates +
             (limits.length ? ' (' + limits.join(', ') + ')' : '') + '.' : '');
       }
-      if (section) syncField();
+      if (section) { filter(); syncField(); }
     }
     return {
+      reading() { return interacted; },
       update,
       setReport(reportData) {
         latestReport = reportData || null;
+        const library = reportData?.unified_report?.article_library;
+        if (library?.items) {
+          update({fetched_articles:library.items});
+          highlights = new Set(library.highlights || []);
+          if (tools && highlights.size && !mode.querySelector('[value="highlights"]')) mode.add(new Option('Highlights','highlights'));
+          if (tools) {
+            heading.textContent = 'All articles (' + cards.size + ')';
+            note.textContent = 'Reading collection · Citations are listed separately in Sources.';
+            for (const {row,item} of cards.values()) {
+              item.classList.toggle('article-lead', highlights.has(row.id));
+              const related = collected.filter(r => r.event_id && r.event_id === row.event_id && r.id !== row.id);
+              if (related.length && !item.querySelector('.related-articles')) {
+                const details = element('details','');
+                details.className = 'related-articles';
+                details.append(element('summary',related.length + ' related'));
+                for (const other of related) {
+                  const link = element('a',other.title);
+                  link.href = other.url;
+                  link.target = '_blank';
+                  link.rel = 'noopener noreferrer';
+                  details.append(link);
+                }
+                item.append(details);
+              }
+            }
+          }
+          if (library.unavailable?.length && host && !unavailable) {
+            unavailable = element('details','');
+            unavailable.className = 'read-failures';
+            unavailable.append(element('summary','Unavailable (' + library.unavailable.length + ')'));
+            for (const r of library.unavailable) unavailable.append(element('p',r.publisher + ' · ' + r.reason.replaceAll('_',' ').toLowerCase()));
+            (section || host).appendChild(unavailable);
+          }
+          filter();
+        }
         if (section) syncField();
       },
       getSnapshot() {
         return { items: collected.slice(), harvest: latestHarvest ? { ...latestHarvest } : null };
       },
       attach(destination, complete = true) {
+        if (!section && unavailable && destination) destination.appendChild(unavailable);
         if (!section || !destination) return;
         if (!complete) note.textContent = 'Research stopped before the report was ready. These pages have not been verified.';
         destination.appendChild(section);
@@ -375,6 +510,65 @@
     }
   }
 
+  const jobsPath = '/api/research/jobs';
+  const pendingKey = 'aegis.research.active.v1';
+  function pending() {
+    try {
+      const rows = JSON.parse(root.localStorage.getItem(pendingKey) || '[]');
+      return rows.filter(r => /^[a-f0-9-]{36}$/.test(r.id));
+    } catch { return []; }
+  }
+  function track(job, done = false) {
+    const rows = pending().filter(r => r.id !== job.id);
+    if (!done) rows.unshift(job);
+    try { root.localStorage.setItem(pendingKey, JSON.stringify(rows.slice(0, 40))); } catch {}
+  }
+  async function cancel(job) {
+    const response = await root.fetch(api(jobsPath + '/' + job.id + '/cancel'), {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({key: job.key})
+    });
+    if (response.ok) track(job, true);
+    return response.ok;
+  }
+  async function follow(job, update, signal, fetcher) {
+    let cursor = 0, retries = 0, previous = '';
+    update({phase:'accepted', job, analysis_id: job.id});
+    while (!signal.aborted) {
+      let data;
+      try {
+        const res = await fetcher(api(jobsPath + '/' + job.id + '?after=' + cursor),
+          {cache:'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(25000)])});
+        if (res.status === 404) throw new Error('This investigation is unavailable.');
+        if (!res.ok) throw new TypeError('Waiting for connection');
+        data = await res.json();
+        retries = 0;
+      } catch (error) {
+        if (signal.aborted || error.name === 'Error') throw error;
+        update({reconnecting:true});
+        await new Promise(resolve => setTimeout(resolve, Math.min(15000, 1000 * 2 ** ++retries)));
+        continue;
+      }
+      const progress = {...data.progress, elapsed_seconds:data.elapsed_seconds, analysis_id:job.id};
+      if (data.articles?.length) {
+        update({...progress, phase:'harvesting', fetched_articles:data.articles});
+        cursor = data.cursor;
+      }
+      const stamp = JSON.stringify(data.progress);
+      if (previous !== stamp) { update(progress); previous = stamp; }
+      if (data.state === 'complete' && data.result) {
+        root.AegisHistory?.remember?.(data.result.unified_report);
+        track(job, true);
+        return data.result;
+      }
+      if (['failed','cancelled'].includes(data.state)) {
+        track(job, true);
+        throw new Error(data.reason || 'Research cancelled.');
+      }
+      await new Promise(resolve => setTimeout(resolve, root.document?.hidden ? 6000 : 1500));
+    }
+    throw new DOMException('Detached', 'AbortError');
+  }
+
   async function run(path, payload, progress, options = {}) {
     const fetcher = options.fetch || root.fetch.bind(root);
     const started = Date.now();
@@ -414,6 +608,26 @@
       const timeout = analysisMs == null ? null : setTimeout(() => controller.abort(), analysisMs);
       const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal };
       try {
+        const agent = path.split('/')[2];
+        if (options.resume || ((options.jobs ?? !options.fetch) && root.crypto?.randomUUID && !payload.phone_number &&
+            ['trending','personal','brandshield','scout'].includes(agent))) {
+          let job = options.resume;
+          if (!job) {
+            const key = root.crypto.randomUUID();
+            const response = await fetcher(api(jobsPath), {...request,body:JSON.stringify({agent,payload,key})});
+            if (response.ok) {
+              const {id} = await response.json();
+              job = {id,key,agent,query: payload.asset_name || payload.name || payload.brand_name || payload.ticker || payload.query};
+              track(job);
+            } else if (![404,405].includes(response.status)) {
+              throw new Error('Research queue unavailable (HTTP ' + response.status + ').');
+            }
+          }
+          if (job) {
+            analysisId = job.id;
+            return await follow(job, update, controller.signal, fetcher);
+          }
+        }
         let response = await fetcher(api(`${path}/stream`), request);
         httpStatus = response.status; update({ http_status: httpStatus });
         // Safe rollback compatibility: a missing route did not start research.
@@ -449,7 +663,7 @@
     }
   }
 
-  const exported = { createArticleList, createProgress, run, consumeStream, STARTUP_MS, ANALYSIS_MS };
+  const exported = { pending, cancel, createArticleList, createProgress, run, consumeStream, STARTUP_MS, ANALYSIS_MS };
   root.AegisResearch = exported;
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,7 +6,8 @@ import { project } from './report.js';
 let dispose,
   generation = 0;
 export async function present(data, mode, query, marks = [], sourceSnapshot = null) {
-  if (!data || (!data.unified_report && !data.verdict && !data.evidence)) return;
+  const hasDiscussion = Array.isArray(data?.social_signals) && data.social_signals.length;
+  if (!data || (!data.unified_report && !data.verdict && !data.evidence && !hasDiscussion)) return;
   const version = ++generation;
   const report = project(data, mode, query || data.unified_report?._meta?.query || 'Investigation');
   report.marks = marks;
@@ -27,7 +28,8 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
         shadow.append(link);
       }),
   );
-  const snapshotItems = Array.isArray(sourceSnapshot?.items) && sourceSnapshot.items.length
+  const storedItems = data.unified_report?.article_library?.items;
+  const snapshotItems = storedItems?.length ? storedItems : Array.isArray(sourceSnapshot?.items) && sourceSnapshot.items.length
     ? sourceSnapshot.items
     : (Array.isArray(report.records) ? report.records.map(r => ({ url: r.url, title: r.title, publisher: r.publisher })).filter(r => r.url) : []);
   const frame = document.createElement('div');
@@ -47,7 +49,7 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
   </style>
   <section id="workspace">
     <div class="view-actions"><button id="edit">← Edit search</button><div class="view-actions-right">${snapshotItems.length ? `<button id="toggleSources" aria-expanded="false" aria-controls="readIndex">All read (${snapshotItems.length})</button>` : ''}<button id="detail">Specialist details ↗</button></div></div>
-    <div id="readIndex" class="ed-read-index" hidden><details class="aegis-sources" open><summary>All read (${snapshotItems.length})</summary><p>Hover a row to focus it in the background field. Qualified citations remain in Brief and Sources.</p><ol id="readIndexList"></ol></details></div>
+    <div id="readIndex" class="ed-read-index" hidden><details class="aegis-sources" open><summary>All read (${snapshotItems.length})</summary><p>Citations are listed in Brief and Sources.</p><ol id="readIndexList"></ol></details></div>
     <div id="content"></div>
   </section>
   <dialog id="dialog" aria-labelledby="dialogTitle"><header><h2 id="dialogTitle"></h2><button aria-label="Close">×</button></header><div id="dialogBody"></div></dialog>`;
@@ -121,7 +123,11 @@ export async function present(data, mode, query, marks = [], sourceSnapshot = nu
   const readIndex = shadow.querySelector('#readIndex');
   const readIndexList = shadow.querySelector('#readIndexList');
   if (toggleSources && readIndex && readIndexList) {
-    import('./evidence-field.js').then((mod) => {
+    if (storedItems?.length && window.AegisResearch?.createArticleList) {
+      readIndex.replaceChildren();
+      const library = window.AegisResearch.createArticleList(readIndex);
+      library.setReport(data);
+    } else import('./evidence-field.js').then((mod) => {
       const { rows } = mod.classifySources(snapshotItems, data);
       readIndexList.replaceChildren();
       for (const row of rows) {

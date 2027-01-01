@@ -38,22 +38,48 @@ export function threads(canvas, navigate, sources, readSource) {
     goal = 0,
     chapter = 0;
   const weights = [1, 0, 0, 0],
-    cursor = [-9, -9, 0];
-  const still = $('still'),
-    inspect = $('observatory'),
-    part = $('part'),
-    orbit = $('orbit');
-  const pointers = new Map(),
-    marker = citation(canvas);
-  let pick = null,
-    selected = -1,
-    gate = null;
-  let pinch,
-    heat = 0,
-    zoom = 1,
-    lens = 1,
-    separation = 0,
-    spread = 0;
+    cursor = [-9, -9, 0],
+    pulse = [0, 0, -10];
+  const still = $('still'), marker = citation(canvas);
+  let pick = null, heat = 0, selected = -1;
+  let liveRows = [];
+  const caption = $('liveSource');
+  let linkedItem;
+  function showArticle(index) {
+    linkedItem?.classList.remove('current-source');
+    linkedItem = null;
+    const row = liveRows[index];
+    selected = row ? index : -1;
+    caption.hidden = !row;
+    if (row) {
+      linkedItem = [...document.querySelectorAll('#liveArticles li a')].find(a => a.href === row.url)?.closest('li');
+      linkedItem?.classList.add('current-source');
+      const label = document.createElement('small');
+      label.textContent = 'Fetched · ' + new URL(row.url).hostname;
+      caption.replaceChildren(label, document.createTextNode(row.title.slice(0, 120) + ' ↗'));
+    }
+    request();
+  }
+  caption.onclick = () => {
+    if (!liveRows[selected]) return;
+    const link = linkedItem?.querySelector('a');
+    if (link) {
+      link.closest('details').open = true;
+      link.focus();
+      link.scrollIntoView({ block: 'center' });
+    }
+  };
+  function followArticle(e) {
+    const link = e.target.closest('#liveArticles li a');
+    if (link) showArticle(liveRows.findIndex(row => row.url === link.href));
+  }
+  document.addEventListener('focusin', followArticle);
+  document.addEventListener('pointerover', followArticle);
+  function inspectSource(index) {
+    if (canvas.closest('#stageArt')) {
+      showArticle(index);
+    } else if (sources[index]) readSource(sources[index].id);
+  }
   function init() {
     try {
       gpu = renderer(canvas);
@@ -62,10 +88,10 @@ export function threads(canvas, navigate, sources, readSource) {
       gpu = null;
     }
     canvas.classList.toggle('unsupported', !gpu);
-    still.hidden = orbit.hidden = !gpu;
+    still.hidden = !gpu;
   }
   init();
-  const live = () => !!gpu && (active || inspect.open) && !document.hidden;
+  const live = () => !!gpu && active && !document.hidden;
   function request() {
     if (live() && !frame) frame = requestAnimationFrame(draw);
   }
@@ -82,8 +108,6 @@ export function threads(canvas, navigate, sources, readSource) {
     const ease = paused ? 1 : 1 - Math.exp(-delta * (drag ? 19 : 7.4));
     x += (tx - x) * ease;
     y += (ty - y) * ease;
-    lens += (zoom - lens) * ease;
-    spread += (separation - spread) * ease;
     cursor[2] += (heat - cursor[2]) * ease;
     for (let i = 0; i < 4; i++) weights[i] += (Math.max(0, 1 - Math.abs(i - goal)) - weights[i]) * ease;
     const onStage = canvas.closest('#cover.in-story:not(.editing)');
@@ -93,11 +117,12 @@ export function threads(canvas, navigate, sources, readSource) {
       time: t,
       weights,
       cursor,
-      zoom: lens,
-      apart: spread,
+      pulse: paused ? null : pulse,
+      zoom: 1,
+      apart: liveRows.length > 1 ? .42 : 0,
       locator: onStage ? marker : null,
-      gate,
       selected,
+      sourceCount: liveRows.length || sources.length,
       pick,
     });
     pick = null;
@@ -107,17 +132,6 @@ export function threads(canvas, navigate, sources, readSource) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    // Fit the camera within the available space while letting enlarged
-    // strands travel all the way to the edges of the full-screen canvas.
-    if (inspect.open) {
-      const r = $('orbitStage').getBoundingClientRect();
-      gate = {
-        x: (r.left + r.width / 2) / w,
-        y: (r.top + r.height / 2) / h,
-        w: r.width / w,
-        h: r.height / h,
-      };
-    } else gate = null;
     const pixels = gpu?.software ? 1840000 : 3200000;
     const dpr = Math.min(2, Math.max(1.48, devicePixelRatio), Math.sqrt(pixels / (w * h)));
     const width = Math.round(w * dpr),
@@ -130,6 +144,10 @@ export function threads(canvas, navigate, sources, readSource) {
   }
   function pause(value) {
     paused = value;
+    if (paused) {
+      heat = cursor[2] = 0;
+      pulse[2] = -10;
+    }
     still.setAttribute('aria-label', paused ? 'Play motion' : 'Pause motion');
     still.title = still.getAttribute('aria-label');
     still.classList.toggle('stopped', paused);
@@ -138,131 +156,6 @@ export function threads(canvas, navigate, sources, readSource) {
   still.onclick = () => pause(!paused);
   pause(paused);
   motion.addEventListener('change', () => pause(motion.matches));
-  function magnify(value) {
-    zoom = clamp(value, 0.58, 2.65);
-    $('magnification').value = Math.round(zoom * 100) + '%';
-    request();
-  }
-  function selectStrand(index) {
-    selected = index;
-    const item = sources[index];
-    const title = $('strandSource');
-    title.hidden = !item;
-    $('strandIndex').textContent = item ? '0' + (index + 1) + ' / 06' : '6 sources';
-    if (item) {
-      title.textContent = item.date.slice(11, 16) + ' UTC  /  ' + item.publisher + ' ↗';
-      $('strandCopy').textContent = '“' + item.text.split('. ')[0].replace(/\.$/, '') + '.”';
-      // Open enough space to follow this thread through the winding.
-      if (separation < 0.6) {
-        separation = 0.6;
-        part.value = 60;
-      }
-    } else $('strandCopy').textContent = 'Pick a strand to read a source from this fictional case.';
-    request();
-  }
-  $('strandSource').onclick = () => {
-    const row = sources[selected];
-    if (!row) return;
-    inspect.close();
-    readSource(row.id);
-  };
-  $('nextStrand').onclick = () => selectStrand((selected + 1) % sources.length);
-  $('prevStrand').onclick = () =>
-    selectStrand(((selected < 0 ? 0 : selected) + sources.length - 1) % sources.length);
-  function reset() {
-    pick = null;
-    selectStrand(-1);
-    pointers.clear();
-    drag = null;
-    pinch = null;
-    tx = ty = heat = 0;
-    separation = 0;
-    part.value = 0;
-    magnify(1);
-  }
-  function enter() {
-    if (!gpu || inspect.open) return;
-    reset();
-    inspect.showModal();
-    $('orbitStage').append(canvas);
-    $('resetOrbit').before(still);
-    goal = 0;
-    resize();
-    if (!paused) {
-      for (const el of inspect.querySelectorAll('.orbitHead, .orbitControls, #strandNote')) {
-        el.animate(
-          [
-            { opacity: 0, translate: '0 8px' },
-            { opacity: 1, translate: 'none' },
-          ],
-          { duration: 410, easing: 'ease-out' },
-        );
-      }
-    }
-  }
-  function leave() {
-    $('instrument').prepend(canvas);
-    orbit.after(still);
-    goal = chapter;
-    reset();
-    x = y = spread = 0;
-    lens = 1;
-    resize();
-  }
-  orbit.onclick = enter;
-  inspect.onclose = leave;
-  $('exitOrbit').onclick = () => inspect.close();
-  $('resetOrbit').onclick = reset;
-  $('lessZoom').onclick = () => magnify(zoom / 1.23);
-  $('moreZoom').onclick = () => magnify(zoom * 1.23);
-  part.oninput = () => {
-    separation = Number(part.value) * 0.01;
-    request();
-  };
-  inspect.addEventListener('keydown', (e) => {
-    if (e.target === part) return;
-    switch (e.key) {
-      case 'ArrowLeft':
-        tx -= 0.18;
-        break;
-      case 'ArrowRight':
-        tx += 0.18;
-        break;
-      case 'ArrowDown':
-        ty += 0.18;
-        break;
-      case 'ArrowUp':
-        ty -= 0.18;
-        break;
-      case '+':
-      case '=':
-        magnify(zoom * 1.12);
-        break;
-      case '-':
-        magnify(zoom / 1.12);
-        break;
-      case '0':
-        reset();
-        break;
-      default:
-        return;
-    }
-    e.preventDefault();
-    request();
-  });
-  canvas.addEventListener(
-    'wheel',
-    (e) => {
-      if (!inspect.open) return;
-      e.preventDefault();
-      magnify(zoom * Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -160, 160) * 0.0016));
-    },
-    { passive: false },
-  );
-  function distance() {
-    const [a, b] = pointers.values();
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  }
   function cursorAt(e) {
     const rect = canvas.getBoundingClientRect();
     cursor[0] = (e.clientX - rect.left) / rect.width;
@@ -270,16 +163,14 @@ export function threads(canvas, navigate, sources, readSource) {
     heat = paused ? 0 : 1;
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || (!e.isPrimary && !inspect.open)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.button !== 0 || !e.isPrimary) return;
     canvas.setPointerCapture(e.pointerId);
-    if (pointers.size === 2) {
-      pinch = { size: Math.max(distance(), 1), lens: zoom };
-      drag = null;
-      return;
-    }
-    if (pointers.size > 1) return;
     cursorAt(e);
+    if (!paused) {
+      pulse[0] = cursor[0];
+      pulse[1] = cursor[1];
+      pulse[2] = t;
+    }
     const story = canvas.closest('#cover.in-story:not(.editing)');
     drag = {
       id: e.pointerId,
@@ -292,11 +183,6 @@ export function threads(canvas, navigate, sources, readSource) {
     };
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pinch && pointers.size >= 2) {
-      magnify((pinch.lens * distance()) / pinch.size);
-      return;
-    }
     cursorAt(e);
     if (drag?.id === e.pointerId) {
       const dx = (drag.x - e.clientX) / canvas.clientWidth;
@@ -308,38 +194,30 @@ export function threads(canvas, navigate, sources, readSource) {
         tx = drag.tx - dx * 0.91;
       } else tx = drag.tx - 5.1 * dx;
       ty = drag.ty + 3.5 * dy;
-    } else if (!inspect.open && !drag && !paused && e.pointerType === 'mouse') {
+    } else if (!drag && !paused && e.pointerType === 'mouse') {
       tx = 0.84 * (cursor[0] - 0.5);
       ty = 0.69 * (cursor[1] - 0.5);
     }
     request();
   });
   canvas.addEventListener('pointerup', (e) => {
-    pointers.delete(e.pointerId);
-    pinch = null;
     if (drag?.id !== e.pointerId) return;
     const { from, moved } = drag;
     drag = null;
-    if (from === null) {
-      if (inspect.open && !moved) {
-        cursorAt(e);
-        pick = { x: cursor[0], y: cursor[1], select: selectStrand };
-        request();
-      }
+    if (!moved && gpu && (from !== null || liveRows.length)) {
+      pick = { x: cursor[0], y: cursor[1], select: inspectSource };
+      request();
       return;
     }
+    if (from === null) return;
     const next = Math.round(goal);
-    if (!moved && gpu) enter();
-    else if (next !== from) navigate(next);
-    else {
+    if (next === from) {
       goal = from;
       tx = ty = 0;
       request();
-    }
+    } else navigate(next);
   });
   canvas.addEventListener('lostpointercapture', (e) => {
-    pointers.delete(e.pointerId);
-    pinch = null;
     if (drag?.id !== e.pointerId) return;
     if (drag.from !== null) {
       goal = drag.from;
@@ -349,15 +227,14 @@ export function threads(canvas, navigate, sources, readSource) {
   });
   canvas.addEventListener('pointerleave', () => {
     heat = 0;
-    if (!drag && !inspect.open) tx = ty = 0;
+    if (!drag) tx = ty = 0;
     request();
   });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     gpu = null;
     canvas.classList.add('unsupported');
-    still.hidden = orbit.hidden = true;
-    if (inspect.open) inspect.close();
+    still.hidden = true;
     $('leader').classList.remove('drawn');
   });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -366,17 +243,23 @@ export function threads(canvas, navigate, sources, readSource) {
   });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
-  observer.observe($('orbitStage'));
   document.addEventListener('visibilitychange', request);
   return {
     change(page) {
       chapter = page;
-      if (!inspect.open) {
-        goal = page;
-        tx = ty = 0;
-      }
+      goal = page;
+      tx = ty = 0;
       canvas.dataset.page = page;
       request();
+    },
+    articles(items) {
+      // The six most recently fetched pages stay linked to the source list.
+      const previous = liveRows[selected];
+      const followLatest = selected === liveRows.length - 1;
+      liveRows = items.slice(-6);
+      pick = null;
+      const retained = liveRows.findIndex(row => row.url === previous?.url);
+      showArticle(followLatest || (previous && retained < 0) ? liveRows.length - 1 : retained);
     },
     play(value) {
       active = value;

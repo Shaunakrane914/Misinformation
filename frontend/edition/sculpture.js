@@ -87,7 +87,7 @@ export function renderer(canvas) {
     gl.disable(gl.SCISSOR_TEST);
     return Math.round(sample[0] / 32) - 1;
   }
-  function render({ x, y, time, weights, cursor, zoom, apart, locator, gate, selected, pick }) {
+  function render({ x, y, time, weights, cursor, pulse, zoom, apart, locator, sourceCount = 6, selected, pick }) {
     const w = canvas.width,
       h = canvas.height;
     const ring = weights[0];
@@ -97,10 +97,9 @@ export function renderer(canvas) {
       0.169 + ring * 0.43,
     );
     const grid = form.update(time, weights, apart);
-    const centerX = gate?.x ?? 0.5,
-      centerY = gate?.y ?? 0.5;
-    const span =
-      zoom * (gate ? fitOrbit(grid, pose, w * gate.w, h * gate.h, apart) : Math.min(w * 0.817, h * 0.841));
+    const centerX = 0.5, centerY = 0.5;
+    const span = zoom * Math.min(w * 0.817, h * 0.841);
+    gl.uniform1i(u.sourceCount, Math.max(1, sourceCount));
     const offset = apart > 0.01 ? whole.byteLength : 0;
     gl.uniform1f(u.apart, apart);
     gl.activeTexture(gl.TEXTURE0);
@@ -113,6 +112,8 @@ export function renderer(canvas) {
     gl.uniform1f(u.span, span);
     gl.uniform1f(u.activity, cursor[2]);
     gl.uniform2f(u.mouse, ((cursor[0] - centerX) * 2 * w) / span, ((centerY - cursor[1]) * 2 * h) / span);
+    gl.uniform3f(u.press, ((pulse?.[0] ?? 0) - centerX) * 2 * w / span,
+      (centerY - (pulse?.[1] ?? 0)) * 2 * h / span, pulse?.[2] ?? -10);
     gl.uniform1f(u.focus, 0.37);
     // Directional shadow map first, then the depth-writing surface.
     gl.activeTexture(gl.TEXTURE1);
@@ -148,26 +149,6 @@ export function renderer(canvas) {
     if (locator) locator(projectSurface(pose, grid, w, h, span, weights));
   }
   return { render, software };
-}
-
-// Only zoom out when a rotating strand would otherwise cross a screen edge.
-// Sample every second cross-section in the camera's perspective.
-function fitOrbit(grid, basis, w, h, apart) {
-  let limit = Math.min(w * 0.735, h * 0.705) / (1 + 0.23 * apart);
-  for (let i = 0; i <= segments; i += 2) {
-    for (let j = 0; j < sides; j += 3) {
-      const idx = 4 * (i * (sides + 1) + j);
-      const x = grid[idx],
-        y = grid[idx + 1],
-        z = grid[idx + 2];
-      const depth = x * basis[2] + y * basis[5] + z * basis[8];
-      const lens = 1 - depth * 0.23;
-      const u = x * basis[0] + y * basis[3] + z * basis[6],
-        v = x * basis[1] + y * basis[4] + z * basis[7];
-      limit = Math.min(limit, (0.935 * w * lens) / Math.abs(u), (0.87 * h * lens) / Math.abs(v));
-    }
-  }
-  return limit;
 }
 
 // Find the visible lip near the label. Each chapter follows a fixed

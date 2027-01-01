@@ -72,11 +72,12 @@ class PipelinedAcquisition:
     def __init__(self, *, target, domain, intent, agent_name, profile, queries, known, attempted, captured,
                  telemetry, output, service, reader, add, emit, observed_children, discarded, reference_time,
                  discovery_capacity, discovery_deadline, reading_deadline, read_host_counts,
-                 read_publisher_counts, submitted_query_ids, environ=None, request=None, refine_topics=None):
+                 read_publisher_counts, submitted_query_ids, environ=None, request=None, refine_topics=None, admit_child=None):
         self.target, self.domain, self.intent, self.agent_name = target, domain, intent, agent_name
         self.profile, self.queries, self.known, self.attempted, self.captured = profile, queries, known, attempted, captured
         self.telemetry, self.output, self.service, self.reader = telemetry, output, service, reader
         self.add, self.emit, self.observed_children, self.discarded = add, emit, observed_children, discarded
+        self.admit_child = admit_child or add
         self.reference_time = reference_time
         self.discovery_capacity = discovery_capacity
         self.discovery_deadline, self.reading_deadline = discovery_deadline, reading_deadline
@@ -498,7 +499,7 @@ class PipelinedAcquisition:
                 usable = bool(feedback.get("usable_passage")) and not duplicate
                 self.feedback.append({**feedback, "duplicate_body_observation": duplicate})
             for child in self.observed_children(captured_item, self.target, self.domain, self.output.rejected):
-                self.add(child)
+                self.admit_child(child)
         # A failed or empty read is an honest zero-yield observation for that publisher group.
         actual_article = feedback and feedback.get("source_type") in {"ARTICLE_BODY", "OFFICIAL_DOCUMENT"}
         if actual_article:

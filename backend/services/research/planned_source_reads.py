@@ -47,3 +47,41 @@ def planned_source_reads(plan, allowed_channels=None):
             if len(result) >= 2:
                 return result
     return result
+
+
+def complementary_feeds(target, domain, topics, seeds, allowed_channels=None):
+    """Small public feed rotation from the existing publisher directory.
+
+    A feed is a discovery index, never a citation. The secured reader enforces
+    the same permission, robots, DNS and network checks for every locator.
+    """
+    import re
+    from backend.services.agent_reach.source_planner import PUBLISHER_FEEDS
+    from backend.services.research.source_registry import source_registry
+    if (allowed_channels is not None and 'rss' not in allowed_channels) or 'site:' in target.lower():
+        return []
+    if re.search(r'\b(india|indian|bengaluru|delhi|mumbai|kolkata|pune|chennai|kerala)\b', target, re.I) or (
+            set(topics) & {'cricket', 'bollywood', 'regional_cinema'}):
+        routes = ('indianexpress', 'hindustantimes', 'indiatoday', 'bbc_india', 'timesofindia', 'thehindu')
+    elif set(topics) & {'technology', 'research', 'cybersecurity','semiconductors'} or re.search(
+            r'\b(?:ai|chips?|technology|artificial intelligence|llms?|semiconductors?|software|smartphones?)\b', target, re.I):
+        routes = ('verge', 'techcrunch', 'bbc_technology', 'guardian_world')
+    elif domain in {'financial','brand'}:
+        routes = ('bbc_business', 'prnewswire', 'verge', 'techcrunch')
+    else:
+        routes = ('guardian_world', 'bbc_world', 'aljazeera', 'techcrunch')
+    seen = {urlsplit(seed.canonical_url).hostname for seed in seeds}
+    result = []
+    for key in routes:
+        url = PUBLISHER_FEEDS[key]
+        host = urlsplit(url).hostname
+        if host in seen or not source_registry.body_decision(url)['eligible']:
+            continue
+        seen.add(host)
+        result.append(EvidenceItem(id='feed_' + key, canonical_url=url, title='Publisher index',
+            channel='rss', query_class='publisher_index', query_text=target, content_depth='METADATA',
+            source_domain=host, metadata={'publisher_basis':'PUBLIC_FEED_DIRECTORY', 'publisher_hop':0,
+            'discovery_kind':'FEED_INDEX', 'planning_is_not_evidence':True, 'authority_scope':'DISCOVERY_ONLY'}))
+        if len(result) == 4:
+            break
+    return result

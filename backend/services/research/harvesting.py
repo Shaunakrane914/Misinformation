@@ -908,6 +908,17 @@ class HarvestingEngine:
                     item.metadata.pop(name, None)
 
 
+        # Give other publishers a first round before allowing deep feed fanout.
+        # The overflow is revisited after discovery, under the same finite plan.
+        overflow = {}
+        def admit_child(child):
+            if library is not None and profile.name == "LIVE":
+                host = _host(child.canonical_url)
+                if sum(_host(v.canonical_url) == host for v in known.values()) >= 9:
+                    overflow.setdefault(source_url_key(child.canonical_url), child)
+                    return
+            add(child)
+
         def seed_publisher_directories():
             if source_plan is None or params.get('allowed_channels') is not None and 'web' not in params['allowed_channels']:
                 return
@@ -944,7 +955,7 @@ class HarvestingEngine:
             pipeline = PipelinedAcquisition(
                 target=target, domain=domain, intent=intent, agent_name=agent_name, profile=profile, queries=queries,
                 known=known, attempted=attempted, captured=captured, telemetry=telemetry, output=output,
-                service=service, reader=self.reader, add=add, emit=emit, observed_children=self._observed_children,
+                service=service, reader=self.reader, add=add, emit=emit, observed_children=self._observed_children, admit_child=admit_child,
                 discarded=discarded, reference_time=reference_time, discovery_capacity=discovery_capacity,
                 discovery_deadline=discovery_deadline, reading_deadline=reading_deadline,
                 read_host_counts=read_host_counts, read_publisher_counts=read_publisher_counts,
@@ -1027,7 +1038,7 @@ class HarvestingEngine:
                     if adaptive_controller:
                         adaptive_controller.observe(item)
                     for child in self._observed_children(item, target, domain, output.rejected):
-                        add(child)
+                        admit_child(child)
                     if wait_for_articles:
                         emit("HARVEST_READING")
 
@@ -1075,6 +1086,10 @@ class HarvestingEngine:
         output.retrieval_trace['planned_source_reads'] = [
             {'action_id': item.metadata['source_plan_action_id'], 'candidate_id': item.id,
              'status': 'CANDIDATE_ONLY_READER_GATES_PENDING'} for item in seeds]
+        if library is not None and profile.name == "LIVE" and not source_url:
+            from backend.services.research.planned_source_reads import complementary_feeds
+            for index in complementary_feeds(target, domain, routing_context.topics, seeds, params.get("allowed_channels")):
+                add(index)
         emit("HARVEST_DISCOVERY")
         try:
             # Only observed external URLs compete for reader slots. No post
@@ -1255,6 +1270,15 @@ class HarvestingEngine:
                     wrapper_count, discovery_count, raw_chars = pipeline.wrapper_count, pipeline.index_count, pipeline.raw_chars
             else:
                 read_available()
+            if library is not None and profile.name == "LIVE":
+                adaptive_controller = None
+                # Drain every admitted lead, including temporarily deferred work.
+                read_available()
+                while overflow and len(known) < profile.max_candidates:
+                    batch, overflow = overflow, {}
+                    for child in sorted(batch.values(), key=lambda v: read_host_counts[_host(v.canonical_url)]):
+                        add(child)
+                    read_available()
 
         finally:
             service.close()

@@ -74,3 +74,12 @@ def test_complete_roundtrip(monkeypatch):
     saved = get_report(uid)
     assert response["articles"] == saved["article_library"]["items"] == response["result"]["unified_report"]["article_library"]["items"]
     assert len(response["articles"]) == 2
+
+
+def test_feed_rotation_uses_directory_and_channel_permissions():
+    from backend.services.research.planned_source_reads import complementary_feeds
+    seeds = complementary_feeds("Technology developments", "trending", ["technology"], [])
+    assert len({x.source_domain for x in seeds}) >= 2
+    assert all(x.metadata["discovery_kind"] == "FEED_INDEX" and not x.content for x in seeds)
+    assert not complementary_feeds("India", "trending", [], [], ["web"])
+    assert not complementary_feeds("site:example.com", "trending", [], [])

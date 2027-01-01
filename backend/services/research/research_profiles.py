@@ -35,9 +35,9 @@ class ResearchProfile:
             bounds = {
                 "max_candidates": (1, 60), "max_queries": (1, 12),
                 "results_per_query": (1, 8), "max_reads": (1, 60),
-                "concurrency": (1, 4), "max_host_reads": (1, 20),
+                "concurrency": (1, 4), "max_host_reads": (1, 60),
                 "host_concurrency": (1, 1), "max_operations": (1, 72),
-                "max_wrapper_reads": (0, 2), "max_discovery_reads": (0, 5),
+                "max_wrapper_reads": (0, 60), "max_discovery_reads": (0, 60),
                 "max_capture_chars": (12_000, 1_200_000),
                 "max_body_chars": (12_000, 20_000),
             }
@@ -97,7 +97,8 @@ EXTENDED = ResearchProfile(
 # every admitted link a read opportunity. Keep the network budget separate.
 LIVE = replace(STANDARD, name="LIVE", max_reads=STANDARD.max_candidates,
                max_operations=STANDARD.max_candidates + STANDARD.max_queries,
-               max_host_reads=20, max_capture_chars=STANDARD.max_candidates * STANDARD.max_body_chars)
+               max_host_reads=60, max_discovery_reads=60, max_wrapper_reads=60,
+               max_capture_chars=STANDARD.max_candidates * STANDARD.max_body_chars)
 
 PROFILES = {profile.name: profile for profile in (QUICK, STANDARD, DEEP, EXTENDED)}
 

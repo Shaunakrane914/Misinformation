@@ -12,7 +12,10 @@ from backend.api.threat_lab import router as threat_lab_router
 from backend.api.agents import router as agents_router
 from backend.api.replay import router as replay_router, alias_router as replay_alias_router
 
+from backend.api.research_jobs import router as research_jobs_router
+
 all_routers = [
+    research_jobs_router,
     system_router,
     claims_router,
     agent_reach_router,

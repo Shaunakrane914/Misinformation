@@ -1,4 +1,4 @@
-"""Pure projection helper for zero-auth local social/video feed leads.
+"""Pure projection helper for social/video feed leads.
 
 Social and video feed leads remain separate from qualified full-article
 citations, factual verdicts, financial scores, and threat accusations.
@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 from backend.services.research.temporal_guard import temporal_guard
 
-SOCIAL_CHANNELS = frozenset({"reddit", "twitter", "youtube"})
+SOCIAL_CHANNELS = frozenset({"reddit", "twitter", "youtube", "instagram"})
 
 
 def is_local_zero_auth_social_enabled() -> bool:
@@ -24,7 +24,7 @@ def _get(obj: Any, name: str, default: Any = None) -> Any:
 
 
 def collect_social_signals(research_res: Any, *, existing_urls: set[str] | None = None) -> List[Dict[str, Any]]:
-    """Collect deduplicated, newest-first Reddit/X/YouTube leads from research candidates."""
+    """Collect deduplicated, newest-first social/video leads from research candidates."""
     if research_res is None:
         return []
     candidates = _get(research_res, "candidates", []) or []
@@ -39,7 +39,7 @@ def collect_social_signals(research_res: Any, *, existing_urls: set[str] | None 
             continue
         meta = dict(_get(item, "metadata", {}) or {})
         depth = str(_get(item, "content_depth", "") or "").upper()
-        if not local_enabled and not meta.get("is_social_index_lead"):
+        if not local_enabled and not meta.get("is_social_index_lead") and not meta.get("social_discovery"):
             continue
         url = str(_get(item, "canonical_url", "") or _get(item, "url", "") or "").strip()
         if not url or url in seen_urls:
@@ -47,7 +47,9 @@ def collect_social_signals(research_res: Any, *, existing_urls: set[str] | None 
         title = str(_get(item, "title", "") or "").strip()[:220]
         if not title:
             continue
-        norm_title = re.sub(r"[^a-z0-9]", "", title.lower()[:80])
+        norm_title = re.sub(r"[\W_]", "", title.casefold()[:80]) or url
+        if meta.get("social_discovery"):
+            norm_title = channel + ":" + norm_title
         if norm_title in seen_titles:
             continue
         seen_urls.add(url)
@@ -74,14 +76,15 @@ def collect_social_signals(research_res: Any, *, existing_urls: set[str] | None 
             "snippet": str(_get(item, "snippet", "") or title)[:300],
             "url": url,
             "canonical_url": url,
-            "author": str(_get(item, "source_name", "") or _get(item, "author", "") or ""),
+            "author": "" if meta.get("social_discovery") else str(_get(item, "source_name", "") or _get(item, "author", "") or ""),
             "published_at": published,
             "source_role": role,
             "source_tier": tier,
             "source_group_id": str(_get(item, "independence_group", "") or channel),
             "retrieval_method": str(_get(item, "native_backend_id", "") or "agent_reach"),
             "selection_decision": "SOCIAL_LEAD",
-            "selection_reason": "ZERO_AUTH_LOCAL_SOCIAL_DISCOVERY",
+            "selection_reason": ("OFFICIAL_API_PREVIEW" if meta.get("social_discovery") == "official_api" else
+                                 "PUBLIC_SEARCH_PREVIEW" if meta.get("social_discovery") else "ZERO_AUTH_LOCAL_SOCIAL_DISCOVERY"),
             "metadata": meta,
         })
 

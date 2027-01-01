@@ -368,7 +368,13 @@ class ReplayLedger:
                     fp.flush()
                     os.fsync(fp.fileno())
                 try:
-                    os.link(temporary_path, file_path)
+                    if os.name == "nt":
+                        # Same directory, and Windows rename refuses an existing ID.
+                        # POSIX rename would overwrite it, so keep link there.
+                        os.rename(temporary_path, file_path)
+                        temporary_path = None
+                    else:
+                        os.link(temporary_path, file_path)
                 except FileExistsError:
                     os.unlink(temporary_path)
                     temporary_path = None

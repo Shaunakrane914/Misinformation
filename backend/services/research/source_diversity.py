@@ -9,6 +9,24 @@ import re
 
 
 SOURCE_FAMILIES = {
+    "india_reporting": ("thehindu.com", "theprint.in", "scroll.in", "indiatoday.in"),
+    "india_business": ("financialexpress.com", "businesstoday.in", "thehindubusinessline.com", "cnbctv18.com"),
+    "india_technology": ("inc42.com", "yourstory.com", "medianama.com", "gadgets360.com"),
+    "public_health": ("cdc.gov", "nih.gov", "who.int", "icmr.gov.in"),
+    "health_reporting": ("statnews.com", "bmj.com", "thelancet.com", "kffhealthnews.org"),
+    "fact_checks": ("altnews.in", "factly.in", "factcheck.org", "politifact.com"),
+    "elections_reporting": ("eci.gov.in", "prsindia.org", "sansad.in", "pib.gov.in"),
+    "cyber_reporting": ("therecord.media", "thehackernews.com", "krebsonsecurity.com", "darkreading.com"),
+    "incident_alerts": ("cert-in.org.in", "cisa.gov", "ncsc.gov.uk", "cyber.gov.au"),
+    "energy_reporting": ("iea.org", "irena.org", "pv-magazine.com", "carbonbrief.org"),
+    "chip_reporting": ("semiengineering.com", "tomshardware.com", "techpowerup.com", "eetimes.com"),
+    "ai_research": ("arxiv.org", "spectrum.ieee.org", "technologyreview.com", "acm.org"),
+    "cricket_reporting": ("espncricinfo.com", "cricbuzz.com", "icc-cricket.com", "bcci.tv"),
+    "sport_reporting": ("olympics.com", "espn.com", "skysports.com", "sportstar.thehindu.com"),
+    "film_reporting": ("hollywoodreporter.com", "indiewire.com", "screendaily.com", "thewrap.com"),
+    "india_film": ("filmfare.com", "pinkvilla.com", "koimoi.com", "cinemaexpress.com"),
+    "market_alerts": ("investor.gov", "finra.org", "sebi.gov.in", "rbi.org.in"),
+    "india_safety": ("bis.gov.in", "fssai.gov.in", "consumeraffairs.gov.in", "cdsco.gov.in"),
     "general_reporting": ("reuters.com", "apnews.com", "bbc.com"),
     "financial_reporting": ("cnbc.com", "marketwatch.com", "business-standard.com"),
     "regional_reporting": ("theguardian.com", "dw.com", "aljazeera.com"),
@@ -20,6 +38,8 @@ SOURCE_FAMILIES = {
 }
 DOMAIN_FAMILIES = {
     "financial": ("financial_reporting", "general_reporting", "regional_reporting"),
+    "fact_check": ("fact_checks", "general_reporting", "regional_reporting"),
+    "claims": ("fact_checks", "general_reporting", "regional_reporting"),
     "trending": ("technology_reporting", "science_reporting", "general_reporting"),
     "brand": ("enforcement_reports", "consumer_safety", "consumer_protection"),
     "personal": ("general_reporting", "technology_reporting", "regional_reporting"),
@@ -43,18 +63,45 @@ def diversify_search_plan(rows, target, domain, limit, context=None):
     Domains are discovery hints only; runtime web policy still governs reads.
     """
     rows = list(rows)
+    if "site:" in target.casefold():
+        return rows[:limit]
     families = DOMAIN_FAMILIES.get(domain, ())
     from backend.services.research.topic_context import infer_context
     context = context or infer_context(target, target, domain=domain)
     topics = set(context.topics)
-    if domain in {'trending', 'personal'}:
-        if topics & {'bollywood', 'regional_cinema', 'film', 'hollywood', 'cricket', 'sports',
-                     'politics', 'elections', 'false_quotes', 'health'}:
-            # SourcePlanningEngine already supplies reviewed topic-family
-            # actions. Never substitute technology feeds on past yield alone.
-            families = ()
-        elif not topics:
-            families = ('general_reporting',)
+    topical = {
+        "cricket": ("cricket_reporting", "sport_reporting"),
+        "sports": ("sport_reporting",),
+        "bollywood": ("india_film", "film_reporting"),
+        "regional_cinema": ("india_film",),
+        "hollywood": ("film_reporting",),
+        "film": ("film_reporting", "india_film"),
+        "health": ("public_health", "health_reporting"),
+        "politics": ("india_reporting", "elections_reporting"),
+        "elections": ("elections_reporting", "india_reporting"),
+        "false_quotes": ("fact_checks",),
+        "viral_misinformation": ("fact_checks",),
+        "synthetic_media": ("fact_checks", "technology_reporting"),
+        "financial_misinformation": ("market_alerts", "financial_reporting"),
+        "cybersecurity": ("incident_alerts", "cyber_reporting"),
+        "semiconductors": ("chip_reporting", "technology_reporting"),
+        "energy": ("energy_reporting", "science_reporting"),
+        "technology": ("technology_reporting", "ai_research"),
+        "research": ("science_reporting", "ai_research"),
+        "finance": ("financial_reporting", "india_business"),
+        "product_safety": ("consumer_safety", "india_safety"),
+        "scams": ("consumer_protection", "fact_checks"),
+    }
+    if domain in {"trending", "personal", "claims", "fact_check", "financial"}:
+        specific = [family for topic, group in topical.items() if topic in topics for family in group]
+        if re.search(r"\b(?:viral claim|fact[ -]?check|viral hoax|debunked)\b", target, re.I):
+            specific.insert(0, "fact_checks")
+        if re.search(r"(?i)\b(india|indian|mumbai|delhi|bengaluru|nse|bse|inr)\b|₹|\.NS\b", target):
+            specific.insert(0, "india_business" if domain == "financial" else
+                            "india_technology" if "technology" in topics else "india_reporting")
+        if domain in {"trending", "personal"}:
+            families = ("general_reporting", "regional_reporting") if specific else ("general_reporting",)
+        families = tuple(dict.fromkeys([*specific, *families]))
     if limit < 6 or not families:
         return rows[:limit]
     planned = [row for row in rows if row.get("source_plan_action_id")]
@@ -65,7 +112,8 @@ def diversify_search_plan(rows, target, domain, limit, context=None):
         if row.get("channel") not in {"web", "news", "rss"} or not text or text in seen:
             continue
         seen.add(text)
-        templates.append(row)
+        if "site:" not in text.casefold():
+            templates.append(row)
     reserve = min(len(families), max(0, limit - len(planned) - 2), 2 if limit < 10 else 3)
     if not templates or not reserve:
         return rows[:limit]

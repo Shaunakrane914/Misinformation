@@ -7,7 +7,6 @@ automatically authorized because its subrequests cannot use that transport.
 """
 
 import logging
-import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -138,21 +137,14 @@ class WebAdapter(PlatformAdapter):
         if document.status != "SUCCESS" or not document.raw_content:
             return []
 
-        # Simple HTML to text extraction
-        text = document.raw_content
-        # Strip script, style, comments
-        text = re.sub(r"<script[^>]*>[\s\S]*?</script>", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"<style[^>]*>[\s\S]*?</style>", "", text, flags=re.IGNORECASE)
-        # Extract title if present
-        title_match = re.search(r"<title[^>]*>(.*?)</title>", text, re.IGNORECASE)
-        title = title_match.group(1).strip() if title_match else candidate.title or ""
-        
-        # Clean tags
-        clean_text = re.sub(r"<[^>]+>", " ", text)
-        clean_text = re.sub(r"\s+", " ", clean_text).strip()
-        body = clean_text[:4000]
+        from bs4 import BeautifulSoup
+        from backend.infrastructure.acquisition.adapters.web.page_extraction import extract_readable_page
 
-        # A 4,000-character cap cannot establish that the entire article was read.
+        soup = BeautifulSoup(document.raw_content, "lxml")
+        title = (soup.title.get_text(" ", strip=True) if soup.title else "") or candidate.title or ""
+        page = extract_readable_page(soup)
+        body = page["text"][:20_000]
+        # A successful transport alone never establishes complete coverage.
         depth = "PARTIAL_CONTENT" if len(body) > 250 else "SNIPPET"
 
         frag = EvidenceFragment(
@@ -174,6 +166,10 @@ class WebAdapter(PlatformAdapter):
             native_backend_id=document.backend_id,
             is_authenticated=False,
             raw_metadata={"source_rank": candidate.search_rank,
+                          "extraction_method": page["extraction_method"],
+                          "content_scope": page["content_scope"],
+                          "body_quality": page["body_quality"],
+                          "adapter_truncated": len(page["text"]) > len(body),
                           "discovery_published_at": candidate.metadata.get("published_at")},
         )
         return [frag]

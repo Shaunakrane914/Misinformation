@@ -115,6 +115,49 @@ def document_link_priority(link):
     return 3
 
 
+def _publisher_fallback(soup, main):
+    """Parse already acquired markup only. Reject ambiguous cards and hidden content."""
+    if len(soup.find_all("h1", limit=2)) != 1 or soup.find("article"):
+        return None
+    markup = str(main or soup.body or soup)
+    if len(markup) > 1_000_000:
+        return None
+    # Many newsrooms use generated classes. Look for stable data attributes or
+    # one sustained prose block on a page explicitly described as an article.
+    from bs4 import BeautifulSoup
+    from scrapling import Selector
+    from lxml.etree import ParserError, XMLSyntaxError
+    try:
+        doc = Selector(markup, huge_tree=False, adaptive=False)
+    except (ValueError, ParserError, XMLSyntaxError):
+        return None
+    candidates = doc.css(
+        '[data-testid="article-body"], [data-testid="story-body"], [data-component="article-body"], '
+        '[data-module="ArticleBody"], [data-qa="article-body"], [data-type="article-body"], '
+        '[data-article-body], .article__body, .article__content, .story__body, .post__body, '
+        '.caas-body, .story-details, .articlebodycontent, .articleBody, #articleBody, #story-body'
+    )
+    if not candidates and soup.select_one('meta[property="og:type"][content="article"]'):
+        candidates = doc.xpath("//div[count(p) >= 3] | //section[count(p) >= 3]")
+    if len(candidates) != 1:
+        return None
+    node = candidates[0]
+    if node.xpath("ancestor-or-self::*[@hidden or @aria-hidden='true' or self::nav or self::footer or self::aside or self::form or self::template]"):
+        return None
+    if node.css("article, form, [itemtype*='ItemList']"):
+        return None
+    block = BeautifulSoup(node.html_content, _BS_PARSER)
+    for part in list(block.select("script, style, noscript, template, nav, footer, [hidden], [aria-hidden=true]")):
+        if part.parent is not None:
+            part.decompose()
+    words = [len(p.get_text(" ", strip=True).split()) for p in block.find_all("p", limit=500)]
+    if sum(n >= 12 for n in words) < 2 or sum(words) < 60:
+        return None
+    if _body_quality(block, "", "publisher_article_container")["link_text_ratio"] >= 0.2:
+        return None
+    return block.body or block
+
+
 def _semantic_root(soup):
     """Use the same source scope for text and linked-document observations."""
     explicit = soup.select('[itemprop="articleBody"]')
@@ -139,6 +182,9 @@ def _semantic_root(soup):
         bodies = entries[0].select('.entry')
         if len(bodies) == 1 and len(bodies[0].find_all('p')) >= 2:
             return bodies[0], "publisher_article_container"
+    fallback = _publisher_fallback(soup, main)
+    if fallback is not None:
+        return fallback, "scrapling_article_container"
     if main is not None:
         return main, "main"
     return soup.body or soup, "body_fallback"
@@ -179,7 +225,7 @@ def extract_readable_page(soup) -> dict:
         node.insert_after("\n\n")
     blocks = [" ".join(part.split()) for part in re.split(r"\n\s*\n", root.get_text(" "))]
     text = "\n\n".join(block for block in blocks if block)
-    method = "DOM_SEMANTIC_TEXT"
+    method = "SCRAPLING_PUBLISHER_TEXT" if scope == "scrapling_article_container" else "DOM_SEMANTIC_TEXT"
     # Some legitimately accessible static pages expose the complete article
     # body in JSON-LD but only a short DOM shell. A description/headline never
     # substitutes for body text. Ambiguous distinct declarations are not used.
@@ -229,7 +275,7 @@ def observe_published_address(soup, root, text, scope):
     following address, and a substantive body after that note. This retains
     source observations, not authenticated identity or independent truth.
     """
-    if scope not in {'article_body', 'article', 'publisher_article_container'}:
+    if scope not in {'article_body', 'article', 'publisher_article_container', 'scrapling_article_container'}:
         return None
     authors = soup.select('.story-author-name, [rel="author"], [itemprop="author"] [itemprop="name"]')
     authors = list(dict.fromkeys(node.get_text(' ', strip=True) for node in authors))
@@ -266,7 +312,7 @@ def _body_quality(root, text, scope, *, declared_article=False):
     link_chars = sum(len(node.get_text(" ", strip=True)) for node in root.find_all("a", limit=1000))
     total = max(1, len(root.get_text(" ", strip=True)))
     density = min(1.0, link_chars / total)
-    article_scope = (scope in {"article", "article_body", "publisher_article_container", "declared_article_body"}
+    article_scope = (scope in {"article", "article_body", "publisher_article_container", "scrapling_article_container", "declared_article_body"}
                      or (scope in {"main", "body_fallback"} and declared_article))
     # JSON-LD scope supplies an explicit body, not DOM paragraphs. The label
     # still describes an extraction observation, not acquired evidence quality.

@@ -146,6 +146,11 @@ async def lifespan(_app: FastAPI):
     except Exception as e:
         logger.warning(f"[Startup] Failed to warm dashboard cache: {e}")
 
+    from backend.api.research_jobs import worker
+    task = asyncio.create_task(worker(), name="research-queue")
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
     # Start RSS ingestion background loop
     if os.getenv("RSS_INGESTION_ENABLED", "true").lower() != "false":
         from backend.services.rss_ingestion import rss_ingestion_loop

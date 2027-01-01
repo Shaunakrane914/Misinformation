@@ -396,6 +396,8 @@ class TrendingAgent:
                 from backend.services.research.social_signals import collect_social_signals
                 seen_social_urls = {e.canonical_url for e in all_raw_evidence if e.canonical_url}
                 for row in collect_social_signals(research_res, existing_urls=seen_social_urls):
+                    if row["metadata"].get("social_discovery"):
+                        continue
                     ev_obj = TrendEvidence(
                         evidence_id=row["evidence_id"],
                         platform=row["platform"],
@@ -431,6 +433,10 @@ class TrendingAgent:
             retrieval_trace["acquisition"] = {"status": "ACQUISITION_FAILED",
                 "reason": "RESEARCH_PIPELINE_ERROR", "error_type": type(reach_err).__name__,
                 "message": "Research acquisition failed before a usable report could be assembled; no conclusion about available public evidence is established."}
+
+        # Search/API alerts stay out of trend scoring and the verified evidence list.
+        from backend.services.research.social_signals import collect_social_signals
+        previews = [r for r in collect_social_signals(research_res) if r["metadata"].get("social_discovery")]
 
         # All source discovery/fallback belongs to the shared bounded pipeline.
         # Neither an empty qualified set nor a pipeline exception authorizes an
@@ -568,8 +574,8 @@ class TrendingAgent:
             "retrieval_trace": retrieval_trace,
             "trends": [t.to_dict() for t in trends],
             "evidence": [e.to_dict() for e in deduped_evidence],
-            "social_signals": [e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}],
-            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(research_res, target=target_query, domain="trending", social_signals=[e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}]) if research_res is not None else None,
+            "social_signals": previews + [e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}],
+            "scrape_showcase": __import__("backend.services.research.scrape_showcase", fromlist=["build_scrape_showcase"]).build_scrape_showcase(research_res, target=target_query, domain="trending", social_signals=previews + [e.to_dict() for e in deduped_evidence if e.platform in {"reddit", "twitter", "youtube"}]) if research_res is not None else None,
             "findings": [f.to_dict() if hasattr(f, "to_dict") else f for f in research_findings],
             "contradictions": [c.to_dict() if hasattr(c, "to_dict") else c for c in research_contradictions],
             "deep_research_trace": retrieval_trace,

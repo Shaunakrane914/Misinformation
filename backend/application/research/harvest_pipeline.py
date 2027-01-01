@@ -44,7 +44,8 @@ def run_harvest_pipeline(request, budget, profile_name):
         # Match the default LIVE profile (up to 60 reads plus redirects/robots/fallbacks)
         # while still honoring any explicit AEGIS_HARVEST_HTTP_CAP ceiling.
         cap = 240
-        per_host = 48
+        from backend.services.research.article_library import current
+        per_host = cap if current.get() is not None else 48
     cap = min(cap, max(1, int(os.getenv("AEGIS_HARVEST_HTTP_CAP", str(cap)))))
     http_budget = PublicRequestBudget(total=cap, per_host=per_host)
     try:

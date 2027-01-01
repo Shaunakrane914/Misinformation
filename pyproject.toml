@@ -39,6 +39,7 @@ dependencies = [
     "apify-client",
     "feedparser>=6.0.10",
     "beautifulsoup4",
+    "scrapling==0.4.15",
     "lxml>=5.0.0",
     "defusedxml>=0.7.1",
     "orjson>=3.10.0",

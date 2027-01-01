@@ -8,6 +8,8 @@ brand incidents and statements attributed to public figures.
 [Testing](docs/TESTING.md) · [Evaluation](docs/EVALUATION.md) ·
 [GPU LoRA Stance Verifier](docs/GPU_LORA_STANCE_VERIFIER.md)
 
+[Article discovery, social API settings and extraction results](docs/SOCIAL_DISCOVERY.md)
+
 ## What it does
 
 | Workspace | Purpose |

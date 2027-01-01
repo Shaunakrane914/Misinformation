@@ -69,6 +69,11 @@ def matches_specialist_body(item, claim, target, domain):
     if not requested:
         return True
     body = item.content or ""
+    if personal:
+        quotes = re.findall(r'["“]([^"”\n]{5,})["”]', claim or "")
+        normal = lambda s: " ".join(s.casefold().split())
+        if any(normal(q) not in normal(body) for q in quotes if normal(q) != normal(target)):
+            return False
     observed = set(_tasks(_subjectless(body, target), personal))
     if not personal:
         if "COUNTERFEIT" in requested:

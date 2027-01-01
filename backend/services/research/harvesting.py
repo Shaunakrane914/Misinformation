@@ -58,7 +58,7 @@ _OBJECTIVES = {
     "trending": (
         "latest news announcements",
         "recent developments past months",
-        "major events timeline 2026",
+        "major events timeline",
         "industry impact public reaction",
         "interviews statements",
         "milestones updates",
@@ -345,7 +345,8 @@ def acquisition_reason(item, target, domain="general", aliases=()):
         return "NON_ARTICLE_METADATA"
     if item.metadata.get("source_kind") == "USER_SUPPLIED_SOURCE":
         return None  # explicit read scope, not autonomous discovery or evidence acceptance
-    if item.metadata.get("observed_parent_id") or item.metadata.get("publisher_basis"):
+    if (item.metadata.get("observed_parent_id") or item.metadata.get("publisher_basis")
+            or item.query_class == "social_article_link" and item.metadata.get("social_parent_id")):
         return None
     context = " ".join((item.title or "", item.snippet or "", p.path)).casefold()
     names = [target] + list(aliases)
@@ -473,11 +474,13 @@ class _BudgetedService:
                 raise RuntimeError("HARVEST_OPERATION_BUDGET_EXHAUSTED")
             self.operations += count
 
-    def retrieve_many(self, channel_queries, **kwargs):
-        count = sum(len(rows) for rows in channel_queries.values())
+    def reserve_search(self, count):
         self._reserve(count)
         with self.lock:
             self.search_query_reservations += count
+
+    def retrieve_many(self, channel_queries, **kwargs):
+        self.reserve_search(sum(len(rows) for rows in channel_queries.values()))
         timeout = min(float(kwargs.get("timeout", 15.0)), max(0.0, self.deadline - time.monotonic()))
         if timeout <= 0:
             raise TimeoutError("Harvesting deadline exhausted")
@@ -540,6 +543,8 @@ class HarvestingEngine:
             wait_for_articles=False):
         if controller not in {"legacy", "interleaved_v1", "pipelined_v1"}:
             raise ValueError("Unknown acquisition controller")
+        from backend.services.research.article_library import current
+        library = current.get()
         profile = get_research_profile(profile)
         started = time.monotonic()
         deadline = min(float(deadline), started + profile.timeout_seconds) if deadline is not None else started + profile.timeout_seconds
@@ -601,8 +606,35 @@ class HarvestingEngine:
         # In local zero-auth mode, schedule optional queries in wave 1 so
         # news/web cannot starve lightweight social/authoritative slots via caps.
         core_limit = max(0, profile.max_queries - len(extra_queries))
+        from backend.services.research import social_discovery
+        social_api, social_index, social_states = [], [], {}
+        if request is not None and not source_url:
+            protected = sum(bool(row.get("source_plan_action_id")) for row in generated
+                            if row.get("channel") in core_channels)
+            social_api, social_index, social_states = social_discovery.plan(
+                target, domain, params, max(0, core_limit - max(4, protected)))
+            core_limit -= len(social_api)
+        output.retrieval_trace["social_discovery"] = social_states
+        # Filter the actual actions, including optional provider plans. Never
+        # infer allegations from the agent's internal prompt.
+        risk = re.compile(r"\b(?:fake|false|hoax|deepfakes?|fact[- ]?check(?:ing)?|scams?|"
+                          r"impersonation|counterfeit|phishing|misattributed|fraud|denies|"
+                          r"fabricated|rumou?rs?|debunk|identity abuse|brand abuse)\b", re.I)
+        if (library is not None and domain in {"personal", "brand", "trending"} and not
+                (risk.search(str(params.get("claim_text") or target)) or
+                 (specialist_task_explicit and set(specialist_tasks) - {"PUBLIC_STATEMENT"}))):
+            generated = [row for row in generated if not risk.search(row.get("query_text") or "")]
+            for i, angle in enumerate({"personal": ("recent public appearances", "recent projects news"),
+                                      "brand": ("product features specifications pricing", "hands on review"),
+                                      "trending": ("timeline context", "local coverage")}[domain]):
+                generated.insert(1 + i, {"query_text": f'"{target}" {angle}', "channel": ("news", "web")[i],
+                    "query_class": "general_research", "operation": "search",
+                    "acquisition_objective": "PUBLIC_STATEMENT" if domain == "personal" else domain.upper()})
+            extra_queries = [row for row in extra_queries if row in generated]
+            core_limit = profile.max_queries - len(extra_queries) - len(social_api)
         core_diverse = diversify_search_plan([row for row in generated if row not in extra_queries],
                                              target, domain, core_limit, context=routing_context)
+        core_diverse = social_discovery.with_index_query(core_diverse, target, social_index)
         if local_social:
             generated = extra_queries + core_diverse
         else:
@@ -617,7 +649,7 @@ class HarvestingEngine:
                 continue
             seen_queries.add((channel, text.casefold()))
             queries.append({**row, "channel": channel, "query_id": f"hv_q_{len(queries) + 1:03d}"})
-            if len(queries) >= profile.max_queries:
+            if len(queries) >= profile.max_queries - len(social_api):
                 break
         for row in queries:
             output.channel_queries.setdefault(row["channel"], []).append({k: v for k, v in row.items() if k != "channel"})
@@ -665,6 +697,8 @@ class HarvestingEngine:
                         for capture in output.captures[announced:]:
                             row = _live_article(capture)
                             if row:
+                                if library is not None:
+                                    row = library.capture(capture, row, target)
                                 articles.setdefault(row["url"], row)
                         announced = len(output.captures)
                         # A cumulative snapshot recovers entries if the bounded
@@ -675,11 +709,16 @@ class HarvestingEngine:
                         if stage == "HARVEST_COMPLETE":
                             details["unread_candidates"] = output.metrics.get("eligible_candidates_unread", 0)
                             details["unread_reasons"] = output.metrics.get("unread_by_reason", {})
-                    progress({**details, "stage": stage, "queries_generated": len(queries), "query_records": len(output.query_records),
+                    progress({**details, "stage": stage, "queries_generated": len(queries) + len(social_api), "query_records": len(output.query_records),
                               "candidate_urls": len(known), "reads_attempted": telemetry["attempted"],
                               "captures": len(output.captures), "article_bodies": sum(raw_source_type(i) == "ARTICLE_BODY" for i in output.captures)})
                 except Exception:
                     pass
+
+        window = params.get("trending_window_hours", 48.0) if domain == "trending" else 0
+        social_counts = Counter()
+        social_cap = min(12, discovery_capacity // 4)
+        per_platform = max(1, social_cap // max(3, len(social_api) + len(social_index)))
 
         def add(item):
             nonlocal raw_chars
@@ -709,10 +748,30 @@ class HarvestingEngine:
                 item.metadata["observed_discovery_url"] = original_url
                 item.metadata["discovery_url"] = original_url
                 item.metadata["publisher_url_basis"] = "DECODED_OBSERVED_BING_REDIRECT"
+            is_index_query = query_row.get("basis") == "PUBLIC_SOCIAL_INDEX"
+            if is_index_query or (item.channel in core_channels and not source_url
+                                  and social_discovery.post_channel(item.canonical_url)):
+                if not social_discovery.mark_preview(item, target, social_index + social_api):
+                    discarded["SOCIAL_PREVIEW_OUT_OF_SCOPE"] += 1
+                    return
+            if item.metadata.get("social_discovery"):
+                if sum(social_counts.values()) >= social_cap or social_counts[item.channel] >= per_platform:
+                    discarded["SOCIAL_PREVIEW_CAP"] += 1
+                    return
+                if not item.published_at and item.metadata["social_discovery"] == "public_search":
+                    # Bing usually has no date. Keep the hit in Discussion only.
+                    item.metadata.update(alert_status="UNDATED_DISCUSSION", alert_eligible=False)
+                elif not social_discovery.in_window(item.published_at, reference_time, window):
+                    discarded["SOCIAL_PREVIEW_TIME"] += 1
+                    return
+                else:
+                    recent = social_discovery.in_window(item.published_at, reference_time, window or 48)
+                    item.metadata.update(alert_status="RECENT_LEAD" if recent else "HISTORICAL_DISCUSSION",
+                                         alert_eligible=recent)
             if params.get("publisher_articles_only"):
                 hostname = _host(item.canonical_url)
                 if any(hostname == suffix or hostname.endswith("." + suffix)
-                       for suffix in ("reddit.com", "redd.it", "x.com", "twitter.com")):
+                       for suffix in ("reddit.com", "redd.it", "x.com", "twitter.com", "instagram.com", "youtube.com", "youtu.be")):
                     discarded["SOCIAL_SOURCE_OUT_OF_SCOPE"] += 1
                     return
             key = source_url_key(item.canonical_url)
@@ -731,6 +790,10 @@ class HarvestingEngine:
                 )
                 item.metadata["discovery_temporal_observation"] = temporal.status
             if key in known:
+                if item.metadata.get("social_parent_id"):
+                    parents = known[key].metadata.setdefault("social_parent_ids", [])
+                    if item.metadata["social_parent_id"] not in parents:
+                        parents.append(item.metadata["social_parent_id"])
                 discarded["DUPLICATE_URL"] += 1
                 known[key].metadata.setdefault("discovery_query_aliases", []).append(item.query_id)
                 _merge_task_lineage(known[key].metadata, item.metadata)
@@ -794,6 +857,10 @@ class HarvestingEngine:
                 if item.content_depth in {"PRIMARY_DOCUMENT", "REGULATORY_FILING", "OFFICIAL_STATEMENT"}:
                     item.content_depth = "INDEX_SNIPPET"
             known[key] = item
+            if item.metadata.get("social_discovery"):
+                social_counts[item.channel] += 1
+                item.metadata.update(raw_source_type="DISCOVERY_LEAD", harvest_acquisition_eligible=False)
+                return
             transport = item.metadata.get('transport') or {}
             # Body-inclusive official community API responses were already read
             # during discovery. Preserve those bytes, rather than re-reading a
@@ -888,6 +955,8 @@ class HarvestingEngine:
             read_cutoff = (profile.max_reads if max_additional_reads is None else
                            min(profile.max_reads, telemetry["attempted"] + max_additional_reads))
             while time.monotonic() < reading_deadline and telemetry["attempted"] < read_cutoff:
+                if library is not None and library.cancelled():
+                    raise InterruptedError("Research cancelled")
                 pending = [item for key, item in known.items() if key not in attempted
                            and not item.metadata.get("is_social_index_lead")
                            and item.metadata.get("harvest_acquisition_eligible") and _source_body_admissible(item)]
@@ -967,6 +1036,15 @@ class HarvestingEngine:
                     service=service, max_concurrency=profile.concurrency,
                     on_capture=_record_capture if wait_for_articles else None,
                 )
+                if library is not None:
+                    for attempt in observed.get("acquisition_attempts", []):
+                        key = source_url_key(attempt["url"])
+                        if attempt.get("status") == "SUCCESS":
+                            library.failures.pop(key, None)
+                        else:
+                            library.failures[key] = {"publisher": _host(attempt["url"]),
+                                "reason": attempt.get("failure_kind") or "READ_FAILED",
+                                "http_status": attempt.get("http_status")}
                 for name in ("attempted", "successful", "failed", "cached", "total_chars_read"):
                     telemetry[name] += observed.get(name, 0)
                 for name in ("read_urls", "acquisition_attempts", "candidate_selection_audit"):
@@ -999,6 +1077,23 @@ class HarvestingEngine:
              'status': 'CANDIDATE_ONLY_READER_GATES_PENDING'} for item in seeds]
         emit("HARVEST_DISCOVERY")
         try:
+            # Only observed external URLs compete for reader slots. No post
+            # timestamp, claim text or authority label transfers to the article.
+            for channel, results in social_discovery.run_apis(
+                    social_api, target, profile, discovery_deadline, reference_time, window, service, output):
+                for parent, links in results:
+                    add(parent)
+                    if known.get(source_url_key(parent.canonical_url)) is not parent:
+                        continue
+                    if params.get("allowed_channels") is not None and "web" not in params["allowed_channels"]:
+                        continue
+                    for link in links[:1]:
+                        add(EvidenceItem(id="", channel="web", canonical_url=link,
+                            query_id=parent.query_id, query_text=target, query_class="social_article_link",
+                            content_depth="INDEX_SNIPPET", metadata={
+                                "social_parent_id": parent.id, "social_parent_ids": [parent.id],
+                                "social_parent_channel": channel,
+                                "social_parent_url": parent.canonical_url}))
             # Use the regular guarded reader and shared attempt ledger before
             # discovery can exhaust the deadline. The pipelined scheduler owns
             # its counters and schedules reads concurrently with discovery.
@@ -1207,7 +1302,11 @@ class HarvestingEngine:
         output.candidates = list(known.values())
         failures = Counter(row.get("failure_kind") or "UNKNOWN" for row in telemetry["acquisition_attempts"] if row.get("status") != "SUCCESS")
         bodies = [item for item in output.captures if raw_source_type(item) in {"ARTICLE_BODY", "OFFICIAL_DOCUMENT"}]
-        output.metrics = {"profile": profile.name, "queries_generated": len(queries),
+        output.metrics = {"profile": profile.name, "queries_generated": len(queries) + len(social_api),
+            "social_previews": dict(social_counts),
+            "recent_social_leads": sum(i.metadata.get("alert_eligible") is True for i in known.values()),
+            "social_article_candidates": sum(i.query_class == "social_article_link" for i in known.values()),
+            "social_article_bodies": sum(i.query_class == "social_article_link" for i in bodies),
             "query_records": len(output.query_records), "search_query_reservations": service.search_query_reservations,
             "candidate_urls_discovered": len(known), "candidates_accepted_for_read": sum(bool(i.metadata.get("harvest_acquisition_eligible")) for i in known.values()),
             "discarded_by_reason": dict(discarded), "reads_attempted": telemetry["attempted"],

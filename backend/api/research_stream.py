@@ -130,6 +130,8 @@ def analysis_stream(agent, callback, admission_lock):
             pass
 
     async def run():
+        from backend.services.research.article_library import Library, current
+        library_token = current.set(Library())
         token = progress_observer.set(observe)
         live_token = live_article_stream.set(True)
         try:
@@ -147,6 +149,7 @@ def analysis_stream(agent, callback, admission_lock):
                                                        "message": "Agent is busy; wait before retrying." if code == 429 else "Research failed; no completed result is claimed."})
             logger.warning("[Analysis] id=%s agent=%s failed type=%s status=%s", analysis_id, agent, type(error).__name__, code)
         finally:
+            current.reset(library_token)
             live_article_stream.reset(live_token)
             progress_observer.reset(token)
 

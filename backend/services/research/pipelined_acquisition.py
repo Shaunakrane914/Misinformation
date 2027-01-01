@@ -465,6 +465,12 @@ class PipelinedAcquisition:
         records = observed.get("acquisition_attempts", [])
         if records:
             attempt.update(records[0])
+            from backend.services.research.article_library import current
+            library = current.get()
+            if library is not None and attempt.get("failure_kind"):
+                library.failures[item.canonical_url] = {
+                    "publisher": self._h()._host(item.canonical_url),
+                    "reason": attempt["failure_kind"], "http_status": attempt.get("http_status")}
         else:
             attempt.update(status="SKIPPED", failure_kind="READER_NOT_SELECTED", provider_started=False)
         attempt["worker_started"] = worker_started.is_set()
@@ -571,6 +577,9 @@ class PipelinedAcquisition:
         searches = ThreadPoolExecutor(max_workers=self.cfg.discovery_workers, thread_name_prefix="pipeline-search")
         try:
             while True:
+                from backend.services.research.article_library import current
+                if current.get() is not None and current.get().cancelled():
+                    raise InterruptedError("Research cancelled")
                 if time.monotonic() >= self.reading_deadline:
                     self.stop_reason = self.stop_reason or "READ_DEADLINE_EXHAUSTED"
                     break

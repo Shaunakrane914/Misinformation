@@ -10,6 +10,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 import uuid
@@ -38,10 +39,23 @@ def _connection():
         yield connection
 
 
+def remote_store():
+    # Never use a browser key for private history. Tests/development use
+    # the existing SQLite path unless explicitly configured for Supabase.
+    if os.getenv("AEGIS_HISTORY_STORE", "supabase" if os.getenv("RENDER") == "true" else "sqlite") != "supabase":
+        return None
+    from backend.db import database
+    if not database.settings.supabase_service_role_key or database.supabase is None:
+        raise RuntimeError("Private research store unavailable")
+    return database.supabase
+
+
 def save_report(report):
     if not isinstance(report, dict) or not isinstance(report.get("_meta"), dict):
         raise ValueError("A structured report is required")
-    identifier = str(uuid.uuid4())
+    from backend.services.research.article_library import current
+    library = current.get()
+    identifier = (library and library.identifier) or str(uuid.uuid4())
     saved = {**report, "_meta": {**report["_meta"], "investigation_id": identifier,
         "permalink": f"/status.html?report={identifier}", "history_status": "SAVED"}}
     if isinstance(saved.get("misinformation_dossier"), dict):
@@ -49,6 +63,10 @@ def save_report(report):
     encoded = json.dumps(saved, ensure_ascii=True, allow_nan=False)
     if len(encoded.encode("utf-8")) > MAX_REPORT_BYTES:
         raise ValueError("Report exceeds the bounded history record size")
+    remote = remote_store()
+    if remote is not None:
+        remote.table("aegis_reports").insert({"id": identifier, "report": saved}, returning="minimal").execute()
+        return saved
     with _connection() as connection:
         connection.execute("INSERT INTO investigation_reports VALUES (?, ?, ?, ?, ?)",
             (identifier, str(report["_meta"].get("agent") or "claim_verifier"),
@@ -63,6 +81,11 @@ def get_report(identifier):
         identifier = str(uuid.UUID(identifier))
     except (ValueError, TypeError, AttributeError):
         return None
+    remote = remote_store()
+    if remote is not None:
+        rows = remote.table("aegis_reports").select("report").eq("id", identifier).limit(1).execute().data
+        if rows:
+            return rows[0]["report"]
     with _connection() as connection:
         row = connection.execute("SELECT report_json FROM investigation_reports WHERE id = ?", (identifier,)).fetchone()
     return json.loads(row[0]) if row else None
@@ -87,9 +110,13 @@ def record_result_sync(payload):
     if not isinstance(report, dict):
         return payload
     try:
+        from backend.services.research.article_library import current
+        library = current.get()
+        if library is not None:
+            report["article_library"] = library.snapshot()
         payload["unified_report"] = save_report(report)
         payload["investigation_id"] = payload["unified_report"]["_meta"]["investigation_id"]
-    except (OSError, sqlite3.Error, ValueError, TypeError):
+    except Exception:  # Includes transport and PostgREST failures.
         logger.warning("Completed report could not be saved to investigation history")
         report.setdefault("_meta", {})["history_status"] = "UNAVAILABLE"
     return payload

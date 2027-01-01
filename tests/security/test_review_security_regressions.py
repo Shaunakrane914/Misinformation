@@ -1,6 +1,7 @@
 """Behavioral regressions for source trust, DNS pinning, and immutable dossiers."""
 
 import io
+import os
 import socket
 from unittest.mock import MagicMock
 import urllib.request
@@ -215,7 +216,8 @@ def test_unsealed_or_tampered_trace_never_claims_verified(tmp_path):
 
 def test_partial_write_failure_never_returns_a_persisted_id(tmp_path, monkeypatch):
     ledger = ReplayLedger(str(tmp_path))
-    monkeypatch.setattr("backend.services.research.replay_ledger.os.link",
+    publish = "rename" if os.name == "nt" else "link"
+    monkeypatch.setattr(f"backend.services.research.replay_ledger.os.{publish}",
                         MagicMock(side_effect=OSError("storage unavailable")))
     with pytest.raises(OSError):
         _record(ledger)
